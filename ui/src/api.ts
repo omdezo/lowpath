@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import type {
   Analysis,
   BloatStatus,
@@ -51,7 +52,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     // A proxy or a crashed handler can answer with plain text; keep its words.
     if (!res.ok) throw new ApiError("error", text.trim() || res.statusText, res.status);
-    throw new ApiError("bad_response", "The Lowpath service sent an unreadable reply", res.status);
+    throw new ApiError("bad_response", tr("The Lowpath service sent an unreadable reply"), res.status);
   }
   if (!res.ok) {
     throw new ApiError(data?.error ?? "error", data?.message ?? res.statusText, res.status, data?.conflicts ?? []);
@@ -109,26 +110,26 @@ export function describeError(e: unknown, fallback: string): { title?: string; m
     case "needs_admin":
       // The daemon says which rights route mode needs on its OS; the
       // Windows wording below is the default.
-      if (e.message && !e.message.includes("administrator")) return { title: "More rights needed", msg: sentence(e.message) };
+      if (e.message && !e.message.includes("administrator")) return { title: tr("More rights needed"), msg: sentence(e.message) };
       return {
-        title: "Administrator rights needed",
-        msg: "Route mode captures game traffic with a network driver, which needs administrator rights. Restart Lowpath as administrator, or switch to Proxy mode in Settings → Network.",
+        title: tr("Administrator rights needed"),
+        msg: tr("Route mode captures game traffic with a network driver, which needs administrator rights. Restart Lowpath as administrator, or switch to Proxy mode in Settings → Network."),
       };
     case "no_relays":
       return {
-        title: "No relays yet",
-        msg: "Add a relay in Settings → Relays, or turn on the loopback test relay to check that capture works.",
+        title: tr("No relays yet"),
+        msg: tr("Add a relay in Settings → Relays, or turn on the loopback test relay to check that capture works."),
       };
     case "conflict":
-      return { title: "Close the other program first", msg: e.message || "Another program captures game traffic too." };
+      return { title: tr("Close the other program first"), msg: e.message || tr("Another program captures game traffic too.") };
     case "capture_failed":
-      return { title: "Couldn't capture game traffic", msg: e.message || "The capture driver failed to start." };
+      return { title: tr("Couldn't capture game traffic"), msg: e.message || tr("The capture driver failed to start.") };
     case "trace_running":
-      return { title: "A route trace is running", msg: e.message || "Wait for the route trace to finish, or stop it." };
+      return { title: tr("A route trace is running"), msg: e.message || tr("Wait for the route trace to finish, or stop it.") };
     case "bloat_running":
-      return { title: "The bufferbloat test is running", msg: e.message || "Wait for the bufferbloat test to finish." };
+      return { title: tr("The bufferbloat test is running"), msg: e.message || tr("Wait for the bufferbloat test to finish.") };
     case "session_active":
-      return { title: "Stop the boost first", msg: e.message || "The bufferbloat test fills your connection, which would lag the game." };
+      return { title: tr("Stop the boost first"), msg: e.message || tr("The bufferbloat test fills your connection, which would lag the game.") };
     default:
       return { msg: e.message || fallback };
   }

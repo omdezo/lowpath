@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Gauge, X } from "lucide-react";
 
 const DISMISSED_KEY = "lowpath.lineTestHint";
@@ -25,16 +26,12 @@ export function LineTestHint({ onOpen, onDismiss }: { onOpen: () => void; onDism
     onDismiss();
   };
   return (
-    <div className="banner banner-info" role="status" aria-label="Bufferbloat test suggestion">
+    <div className="banner banner-info" role="status" aria-label={tr("Bufferbloat test suggestion")}>
       <Gauge size={16} style={{ flex: "none" }} />
       <span style={{ flex: 1 }}>
-        <b>Lowpath doesn't know your connection's speed yet.</b> It can warn you when a download elsewhere lags your game, but until the bufferbloat test
-        has measured your line it only guesses from the traffic it sees. Run the test once in Diagnostics when you're not playing.
-      </span>
-      <button className="btn btn-sm" onClick={onOpen} style={{ flex: "none" }}>
-        Open Diagnostics
-      </button>
-      <button className="btn btn-ghost icon-btn" onClick={dismiss} aria-label="Dismiss" title="Dismiss" style={{ flex: "none", width: 24, height: 24 }}>
+        <b>{tr("Lowpath doesn't know your connection's speed yet.")}</b>{tr(" It can warn you when a download elsewhere lags your game, but until the bufferbloat test has measured your line it only guesses from the traffic it sees. Run the test once in Diagnostics when you're not playing.")}</span>
+      <button className="btn btn-sm" onClick={onOpen} style={{ flex: "none" }}>{tr("Open Diagnostics")}</button>
+      <button className="btn btn-ghost icon-btn" onClick={dismiss} aria-label={tr("Dismiss")} title={tr("Dismiss")} style={{ flex: "none", width: 24, height: 24 }}>
         <X size={14} />
       </button>
     </div>

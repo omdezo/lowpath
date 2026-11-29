@@ -22,6 +22,8 @@ type Game struct {
 	Color     string   `json:"color"`
 	Smart     bool     `json:"smart"`
 	Processes []string `json:"processes,omitempty"`
+	Aliases   []string `json:"aliases,omitempty"`   // additional names used by library search
+	Transport string   `json:"transport,omitempty"` // "tcp": detection/diagnostics only until TCP routing exists
 	Paths     []string `json:"paths,omitempty"`
 	Steam     string   `json:"steam,omitempty"`     // folder name in a Steam library
 	SteamApp  int      `json:"steam_app,omitempty"` // Steam app id: library artwork

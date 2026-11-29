@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, RotateCw, Server } from "lucide-react";
 import { api } from "../api";
@@ -81,31 +82,29 @@ export function ValveServers({ gameId, gameName, now }: { gameId: string; gameNa
   const retry = list?.state === "error";
 
   return (
-    <section className="card pops" aria-label="Valve servers">
+    <section className="card pops" aria-label={tr("Valve servers")}>
       <div className="pops-head">
         <div className="pops-titles">
-          <span className="section-label">Valve servers</span>
-          <div className="pops-sub">
-            Direct ping from this PC to the relays {gameName} plays through. Valve routes the match from there, so Lowpath can only improve the way to the nearest one.
-          </div>
+          <span className="section-label">{tr("Valve servers")}</span>
+          <div className="pops-sub">{tr("Direct ping from this PC to the relays ")}{tr(gameName)}{tr(" plays through. Valve routes the match from there, so Lowpath can only improve the way to the nearest one.")}</div>
         </div>
         <button className="btn btn-sm" onClick={() => load(true)} disabled={loading || pinging || (list?.state !== "ready" && !retry)}>
           {pinging ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}
-          {pinging ? "Pinging…" : retry ? "Try again" : "Ping again"}
+          {tr(pinging ? "Pinging…" : retry ? "Try again" : "Ping again")}
         </button>
       </div>
 
-      {failed && !list && <div className="pops-msg faint">Can't reach the Lowpath service right now; trying again.</div>}
+      {failed && !list && <div className="pops-msg faint">{tr("Can't reach the Lowpath service right now; trying again.")}</div>}
 
       {list?.state === "error" && (
         <div className="note-warn" role="status">
-          <AlertTriangle size={14} /> {list.message}
+          <AlertTriangle size={14} /> {tr(list.message)}
         </div>
       )}
 
       {list?.state === "ready" && list.stale && list.message && (
         <div className="note-warn" role="status">
-          <AlertTriangle size={14} /> {list.message}
+          <AlertTriangle size={14} /> {tr(list.message)}
         </div>
       )}
 
@@ -124,36 +123,34 @@ export function ValveServers({ gameId, gameName, now }: { gameId: string; gameNa
               </span>
             </div>
           ))}
-          <div className="pops-msg faint">Getting Valve's server list from Steam…</div>
+          <div className="pops-msg faint">{tr("Getting Valve's server list from Steam…")}</div>
         </div>
       )}
 
       {pops.length > 0 && (
         <>
           <div className="pop-row pop-row-head section-label" aria-hidden="true">
-            <span>Location</span>
-            <span style={{ textAlign: "right" }}>Ping</span>
-            <span style={{ textAlign: "right" }}>Loss</span>
+            <span>{tr("Location")}</span>
+            <span style={{ textAlign: "right" }}>{tr("Ping")}</span>
+            <span style={{ textAlign: "right" }}>{tr("Loss")}</span>
           </div>
-          <div className="pop-list" role="list" aria-label="Valve servers">
+          <div className="pop-list" role="list" aria-label={tr("Valve servers")}>
             {rows.map((p) => (
               <POPRow key={p.id} pop={p} pinging={pinging} />
             ))}
           </div>
           {pops.length > SHOWN && (
             <button className="link pops-more" onClick={() => setAll((a) => !a)} aria-expanded={all}>
-              {all ? "Show fewer" : `Show all ${pops.length}`}
+              {tr(all ? "Show fewer" : `Show all ${pops.length}`)}
             </button>
           )}
         </>
       )}
 
-      {list?.state === "ready" && pops.length === 0 && <div className="pops-msg faint">Valve's list has no relay addresses to ping for {gameName}.</div>}
+      {list?.state === "ready" && pops.length === 0 && <div className="pops-msg faint">{tr("Valve's list has no relay addresses to ping for ")}{tr(gameName)}.</div>}
 
       {list?.state === "ready" && (
-        <div className="pops-foot faint">
-          From Steam{list.fetched_at ? `, ${list.stale ? "saved" : "updated"} ${since(list.fetched_at, now)} ago` : ""} · ICMP ping, best of up to 4
-          {list.no_relay > 0 ? ` · ${list.no_relay} more data centers have no public relay address` : ""}
+        <div className="pops-foot faint">{tr("From Steam")}{tr(list.fetched_at ? `, ${list.stale ? "saved" : "updated"} ${since(list.fetched_at, now)} ago` : "")}{tr(" · ICMP ping, best of up to 4")}{tr(list.no_relay > 0 ? ` · ${list.no_relay} more data centers have no public relay address` : "")}
         </div>
       )}
     </section>
@@ -167,27 +164,27 @@ function POPRow({ pop, pinging }: { pop: POPView; pinging: boolean }) {
   const sub = [pop.id, pop.country].filter(Boolean).join(" · ");
   const geo = pop.geo_fix ? GEO_NOTE[pop.geo_fix] : undefined;
   return (
-    <div className="pop-row" role="listitem" title={geo}>
+    <div className="pop-row" role="listitem" title={tr(geo)}>
       <span className="pop-name">
         <Server size={14} className="pop-icon" aria-hidden="true" />
         <span style={{ minWidth: 0 }}>
-          <span className="title">{pop.city}</span>
+          <span className="title">{tr(pop.city)}</span>
           <span className="desc">
-            {sub}
-            {!measured && !pending && pop.note ? ` · ${pop.note}` : ""}
+            {tr(sub)}
+            {tr(!measured && !pending && pop.note ? ` · ${pop.note}` : "")}
           </span>
         </span>
       </span>
       <span className="metric num">
         {measured ? (
           <>
-            <span className={`q-${pingQ(pop.ping_ms!)}`}>{ms(pop.ping_ms!)}</span>
+            <span className={`q-${pingQ(pop.ping_ms!)}`}>{tr(ms(pop.ping_ms!))}</span>
             <small>ms</small>
           </>
         ) : pending && pinging ? (
           <span className="skeleton" />
         ) : (
-          <span className="faint" title={pop.note ?? (pending ? "Not measured yet" : undefined)}>
+          <span className="faint" title={tr(pop.note ?? (pending ? "Not measured yet" : undefined))}>
             —
           </span>
         )}
@@ -195,7 +192,7 @@ function POPRow({ pop, pinging }: { pop: POPView; pinging: boolean }) {
       <span className="metric num">
         {measured && loss != null ? (
           <>
-            <span className={loss > 0 ? "q-warn" : ""}>{pct(loss)}</span>
+            <span className={loss > 0 ? "q-warn" : ""}>{tr(pct(loss))}</span>
             <small>%</small>
           </>
         ) : (

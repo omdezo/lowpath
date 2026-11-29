@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useState, type CSSProperties } from "react";
 import { Plus } from "lucide-react";
 import type { Game } from "../types";
@@ -30,8 +31,8 @@ export function Home({ games, recent, demo, onSelect, onAddGame }: Props) {
   return (
     <div className="home">
       <div className="home-head">
-        <h2>Your games</h2>
-        <div className="muted">Pick a game, press Boost, play.</div>
+        <h2>{tr("Your games")}</h2>
+        <div className="muted">{tr("Pick a game, press Boost, play.")}</div>
       </div>
       <div className="covers">
         {picks.map((g) => (
@@ -42,8 +43,8 @@ export function Home({ games, recent, demo, onSelect, onAddGame }: Props) {
             <span className="cover-art">
               <Plus size={26} />
             </span>
-            <span className="cover-name">Add a game</span>
-            <span className="cover-sub">Any program, while it runs</span>
+            <span className="cover-name">{tr("Add a game")}</span>
+            <span className="cover-sub">{tr("Any program, while it runs")}</span>
           </button>
         )}
       </div>
@@ -53,7 +54,7 @@ export function Home({ games, recent, demo, onSelect, onAddGame }: Props) {
 
 function Cover({ game, onClick }: { game: Game; onClick: () => void }) {
   const [art, setArt] = useState(() => hasArt(game.id, "cover"));
-  const status = game.running ? "Running" : game.installed ? "Installed" : game.genre;
+  const status = game.running ? tr("Running") : game.installed ? tr("Installed") : game.genre;
   return (
     <button className="cover" onClick={onClick} style={{ "--game": game.color } as CSSProperties}>
       <span className={`cover-art ${art ? "" : "cover-plain"}`}>
@@ -64,10 +65,10 @@ function Cover({ game, onClick }: { game: Game; onClick: () => void }) {
             <GameIcon game={game} size={56} />
           </>
         )}
-        {game.running && <span className="cover-live">● Running</span>}
+        {game.running && <span className="cover-live">{tr("● Running")}</span>}
       </span>
       <span className="cover-name">{game.name}</span>
-      <span className="cover-sub">{status}</span>
+      <span className="cover-sub">{tr(status)}</span>
     </button>
   );
 }

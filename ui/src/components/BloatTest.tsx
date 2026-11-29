@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Gauge, Loader2, Play, Square } from "lucide-react";
 import { api, describeError } from "../api";
@@ -31,15 +32,15 @@ function verdict(r: BloatResult): string {
   switch (r.grade) {
     case "A+":
     case "A":
-      return "Your ping stays steady even when the connection is full. Downloads won't make games lag.";
+      return tr("Your ping stays steady even when the connection is full. Downloads won't make games lag.");
     case "B":
-      return "Your ping rises a little when the connection is full. Big downloads during a match can cause some lag.";
+      return tr("Your ping rises a little when the connection is full. Big downloads during a match can cause some lag.");
     case "C":
     case "D":
     case "F":
       return "Your ping jumps when something fills the connection. Pause downloads and streams while you play, or turn on Smart Queue / SQM (fq_codel or CAKE) on your router.";
     default:
-      return "No grade this time.";
+      return tr("No grade this time.");
   }
 }
 
@@ -81,7 +82,7 @@ export function BloatTest({ onError }: Props) {
       setSt(await api.startBloat());
       timer.current = window.setTimeout(poll, POLL_MS);
     } catch (e) {
-      const d = describeError(e, "Couldn't start the bufferbloat test");
+      const d = describeError(e, tr("Couldn't start the bufferbloat test"));
       onError(d.msg, d.title);
     } finally {
       setBusy(false);
@@ -93,7 +94,7 @@ export function BloatTest({ onError }: Props) {
     try {
       setSt(await api.stopBloat());
     } catch (e) {
-      onError(describeError(e, "Couldn't stop the test").msg);
+      onError(describeError(e, tr("Couldn't stop the test")).msg);
     } finally {
       setBusy(false);
     }
@@ -103,33 +104,29 @@ export function BloatTest({ onError }: Props) {
   const r = st?.result ?? null;
 
   return (
-    <section className="bloat" aria-label="Bufferbloat test">
+    <section className="bloat" aria-label={tr("Bufferbloat test")}>
       <div className="bloat-head">
         <span className="bloat-ico">
           <Gauge size={18} />
         </span>
         <div className="txt">
-          <div className="t">Bufferbloat test</div>
-          <div className="d">
-            Fills your connection for 20 seconds, first downloading and then uploading, and measures how much your ping rises. That rise is
-            the lag a game gets when a download or stream runs on your network. Uses roughly 50 MB to 1 GB, depending on your line speed.
-          </div>
+          <div className="t">{tr("Bufferbloat test")}</div>
+          <div className="d">{tr("Fills your connection for 20 seconds, first downloading and then uploading, and measures how much your ping rises. That rise is the lag a game gets when a download or stream runs on your network. Uses roughly 50 MB to 1 GB, depending on your line speed.")}</div>
         </div>
         {running ? (
           <button className="btn" onClick={stop} disabled={busy}>
-            <Square size={14} /> Stop
-          </button>
+            <Square size={14} />{tr(" Stop")}</button>
         ) : (
           <button className="btn btn-primary" onClick={start} disabled={busy || !st}>
-            {busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />} {r ? "Run again" : "Run test"}
+            {busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />} {tr(r ? "Run again" : "Run test")}
           </button>
         )}
       </div>
 
       {running && st?.progress && <Running p={st.progress} />}
-      {!running && st?.error && <div className="note-warn bloat-note">{st.error}</div>}
+      {!running && st?.error && <div className="note-warn bloat-note">{tr(st.error)}</div>}
       {!running && r && <Result r={r} />}
-      {!running && !r && st && !st.error && <div className="bloat-empty muted">No test yet. Close other downloads first for a clean result.</div>}
+      {!running && !r && st && !st.error && <div className="bloat-empty muted">{tr("No test yet. Close other downloads first for a clean result.")}</div>}
     </section>
   );
 }
@@ -147,7 +144,7 @@ function Running({ p }: { p: NonNullable<BloatStatus["progress"]> }) {
               <div className="bar">
                 <div style={{ width: `${fill * 100}%` }} />
               </div>
-              <span>{ph.label}</span>
+              <span>{tr(ph.label)}</span>
             </div>
           );
         })}
@@ -155,19 +152,17 @@ function Running({ p }: { p: NonNullable<BloatStatus["progress"]> }) {
       <div className="bloat-live">
         {p.phase === "picking" ? (
           <span className="muted">
-            <Loader2 size={13} className="spin" /> Finding something to ping…
-          </span>
+            <Loader2 size={13} className="spin" />{tr(" Finding something to ping…")}</span>
         ) : (
           <>
-            <span>
-              Ping now <b className="num">{fmtMs(p.last_ms)}</b> ms
+            <span>{tr("Ping now ")}<b className="num">{tr(fmtMs(p.last_ms))}</b> ms
             </span>
             {(p.phase === "download" || p.phase === "upload") && (
               <span>
-                {p.phase === "download" ? "Downloading" : "Uploading"} <b className="num">{fmtMbps(p.load_mbps)}</b> Mbit/s
+                {tr(p.phase === "download" ? "Downloading" : "Uploading")} <b className="num">{tr(fmtMbps(p.load_mbps))}</b> Mbit/s
               </span>
             )}
-            {p.target && <span className="faint bloat-target">to {p.target}</span>}
+            {p.target && <span className="faint bloat-target">{tr("to ")}{p.target}</span>}
           </>
         )}
       </div>
@@ -184,30 +179,28 @@ function Result({ r }: { r: BloatResult }) {
   return (
     <div className="bloat-result">
       <div className="bloat-verdict">
-        <div className={`bloat-grade g-${tone}`} aria-label={r.grade ? `Grade ${r.grade}` : "No grade"}>
-          {r.grade || "—"}
+        <div className={`bloat-grade g-${tone}`} aria-label={tr(r.grade ? `Grade ${r.grade}` : "No grade")}>
+          {tr(r.grade || "—")}
         </div>
         <div>
-          <div className="t">{verdict(r)}</div>
-          {r.note && <div className="d">{r.note}</div>}
+          <div className="t">{tr(verdict(r))}</div>
+          {r.note && <div className="d">{tr(r.note)}</div>}
         </div>
       </div>
 
       <div className="bloat-stats">
-        <Stat k="Idle ping" v={fmtMs(r.idle_ms)} unit="ms" s="before loading the line" />
-        <Stat k="Download" v={plus(r.down_increase_ms)} unit="ms" s={`at ${fmtMbps(r.down_mbps)} Mbit/s`} />
-        <Stat k="Upload" v={plus(r.up_increase_ms)} unit="ms" s={`at ${fmtMbps(r.up_mbps)} Mbit/s`} />
+        <Stat k={tr("Idle ping")} v={fmtMs(r.idle_ms)} unit="ms" s="before loading the line" />
+        <Stat k={tr("Download")} v={plus(r.down_increase_ms)} unit="ms" s={`at ${fmtMbps(r.down_mbps)} Mbit/s`} />
+        <Stat k={tr("Upload")} v={plus(r.up_increase_ms)} unit="ms" s={`at ${fmtMbps(r.up_mbps)} Mbit/s`} />
       </div>
 
       <dl className="bloat-facts">
-        <dt>Measured to</dt>
-        <dd>{r.target || "—"}</dd>
-        <dt>Home network</dt>
+        <dt>{tr("Measured to")}</dt>
+        <dd>{tr(r.target || "—")}</dd>
+        <dt>{tr("Home network")}</dt>
         <dd>
           {gwIdle?.p50_ms != null ? (
-            <>
-              Router {fmtMs(gwIdle.p50_ms)} ms idle, {plus(gwRise("download"))} ms downloading, {plus(gwRise("upload"))} ms uploading
-              <span className="faint"> · {r.gateway}</span>
+            <>{tr("Router ")}{tr(fmtMs(gwIdle.p50_ms))}{tr(" ms idle, ")}{tr(plus(gwRise("download")))}{tr(" ms downloading, ")}{tr(plus(gwRise("upload")))}{tr(" ms uploading")}<span className="faint"> · {tr(r.gateway)}</span>
             </>
           ) : r.gateway ? (
             "— (the router didn't answer ping)"
@@ -215,12 +208,12 @@ function Result({ r }: { r: BloatResult }) {
             "— (no router address found for this connection)"
           )}
         </dd>
-        <dt>Connection</dt>
-        <dd>{connection(r)}</dd>
-        <dt>Data used</dt>
+        <dt>{tr("Connection")}</dt>
+        <dd>{tr(connection(r))}</dd>
+        <dt>{tr("Data used")}</dt>
         <dd>{Math.round(r.data_mb)} MB</dd>
-        <dt>Tested</dt>
-        <dd>{isNaN(when.getTime()) ? "—" : when.toLocaleString()}</dd>
+        <dt>{tr("Tested")}</dt>
+        <dd>{tr(isNaN(when.getTime()) ? "—" : when.toLocaleString())}</dd>
       </dl>
     </div>
   );
@@ -233,7 +226,7 @@ function rise(p: LatencyStats | null, idle: LatencyStats | null): number | null 
 
 // "Wi-Fi · WLAN 2", or just "Ethernet" when the adapter has that name.
 function connection(r: BloatResult) {
-  const kind = r.link === "wifi" ? "Wi-Fi" : r.link === "ethernet" ? "Ethernet" : "";
+  const kind = r.link === "wifi" ? "Wi-Fi" : r.link === "ethernet" ? tr("Ethernet") : "";
   const parts = [kind, r.interface].filter(Boolean);
   if (parts.length === 2 && parts[0].toLowerCase() === parts[1].toLowerCase()) parts.pop();
   return parts.join(" · ") || "—";
@@ -242,12 +235,12 @@ function connection(r: BloatResult) {
 function Stat({ k, v, unit, s }: { k: string; v: string; unit: string; s: string }) {
   return (
     <div className="stat">
-      <div className="k">{k}</div>
+      <div className="k">{tr(k)}</div>
       <div className="v num">
-        {v}
-        {v !== "—" && <small>{unit}</small>}
+        {tr(v)}
+        {v !== "—" && <small>{tr(unit)}</small>}
       </div>
-      <div className="s">{s}</div>
+      <div className="s">{tr(s)}</div>
     </div>
   );
 }

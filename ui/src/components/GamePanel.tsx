@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, Info, Loader2, Plus, Power, RotateCw, ShieldAlert, Wifi, Zap } from "lucide-react";
 import { api, ApiError, describeError } from "../api";
@@ -22,6 +23,7 @@ interface Props {
   otherGameName: string | null;
   onError: (msg: string, title?: string) => void;
   onOpenRelays: () => void;
+  onOpenDiagnostics: () => void;
   onEnableLoopback: () => Promise<void>;
 }
 
@@ -45,10 +47,10 @@ function choiceOf(mode: RouteMode, region?: string, routeId?: string): Choice {
 // Jitter in words: what a player actually notices.
 function stability(s?: Stats): { word: string; q: "good" | "warn" | "bad" } | null {
   if (!s?.up) return null;
-  if (s.jitter_ms < 2 && s.loss_pct < 0.5) return { word: "Rock solid", q: "good" };
-  if (s.jitter_ms < 5 && s.loss_pct < 1) return { word: "Stable", q: "good" };
-  if (s.jitter_ms < 12 && s.loss_pct < 3) return { word: "A bit shaky", q: "warn" };
-  return { word: "Unstable", q: "bad" };
+  if (s.jitter_ms < 2 && s.loss_pct < 0.5) return { word: tr("Rock solid"), q: "good" };
+  if (s.jitter_ms < 5 && s.loss_pct < 1) return { word: tr("Stable"), q: "good" };
+  if (s.jitter_ms < 12 && s.loss_pct < 3) return { word: tr("A bit shaky"), q: "warn" };
+  return { word: tr("Unstable"), q: "bad" };
 }
 
 const DETAILS_KEY = "lowpath.details";
@@ -62,7 +64,7 @@ function readDetailsOpen(): boolean {
 }
 
 export function GamePanel(props: Props) {
-  const { game, live, settings, relays, demo, history, now, otherGameName, onError, onOpenRelays, onEnableLoopback } = props;
+  const { game, live, settings, relays, demo, history, now, otherGameName, onError, onOpenRelays, onOpenDiagnostics, onEnableLoopback } = props;
   const [routes, setRoutes] = useState<Route[]>([]);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -93,7 +95,7 @@ export function GamePanel(props: Props) {
     try {
       setAnalysis(await api.analyze(game.id));
     } catch (e) {
-      const d = describeError(e, "Couldn't measure the routes");
+      const d = describeError(e, tr("Couldn't measure the routes"));
       onError(d.msg, d.title);
     } finally {
       setAnalyzing(false);
@@ -169,7 +171,7 @@ export function GamePanel(props: Props) {
         return;
       }
       setRefused(null);
-      const d = describeError(e, "Couldn't start optimizing");
+      const d = describeError(e, tr("Couldn't start optimizing"));
       onError(d.msg, d.title);
     } finally {
       setBusy(null);
@@ -190,7 +192,7 @@ export function GamePanel(props: Props) {
     try {
       await api.stop();
     } catch (e) {
-      onError(describeError(e, "Couldn't stop optimizing").msg);
+      onError(describeError(e, tr("Couldn't stop optimizing")).msg);
     } finally {
       setBusy(null);
     }
@@ -234,35 +236,35 @@ export function GamePanel(props: Props) {
   const leg = snap ? (snap.server_leg_known ? (snap.server_leg_ms ?? null) : null) : after?.server_ms && after.server_ms > 0 ? after.server_ms : null;
   const toRelay = after?.up ? Math.max(0, after.rtt_ms - (leg ?? 0)) : null;
   const activePaths = (snap?.paths ?? []).filter((p) => p.active);
-  const relayLabel = activePaths.length > 1 ? `${activePaths.length} relays` : (activePaths[0]?.label ?? best?.label ?? "Relay");
+  const relayLabel = activePaths.length > 1 ? tr("{0} relays", [activePaths.length]) : (activePaths[0]?.label ?? best?.label ?? tr("Relay"));
   const primary = servers.find((s) => s.primary) ?? servers[0];
-  const serverLabel = primary ? primary.addr.replace(/:\d+$/, "") : "Game server";
+  const serverLabel = primary ? primary.addr.replace(/:\d+$/, "") : tr("Game server");
   const stab = stability(after);
 
   const pingCaption = (() => {
-    if (snap?.fallback) return <span className="q-bad">Routes down: on your normal connection</span>;
-    if (waiting) return "Waiting for the game";
-    const normal = beforeShown ? `Normal route ${ms(beforeShown.rtt_ms)} ms` : "";
-    if (sameAsDirect) return `${normal} · about the same`;
+    if (snap?.fallback) return <span className="q-bad">{tr("Routes down: on your normal connection")}</span>;
+    if (waiting) return tr("Waiting for the game");
+    const normal = beforeShown ? tr("Normal route {0} ms", [ms(beforeShown.rtt_ms)]) : "";
+    if (sameAsDirect) return tr("{0} · about the same", [normal]);
     if (improvement != null && improvement > 0)
       return (
         <>
-          {normal} · <span className="q-good">{improvement}% lower</span>
+          {tr(normal)} · <span className="q-good">{improvement}{tr("% lower")}</span>
         </>
       );
     if (improvement != null && improvement < 0)
       return (
         <>
-          {normal} · <span className="q-warn">{-improvement}% higher</span>
+          {tr(normal)} · <span className="q-warn">{-improvement}{tr("% higher")}</span>
         </>
       );
     if (!beforeShown && (snap || analysis)) {
-      if (demo) return "Normal route not measured";
-      if (snap) return "Server ignores ping";
-      return after?.up ? `Relay ${ms(after.rtt_ms)} ms · game server not known yet` : "Game server not known yet";
+      if (demo) return tr("Normal route not measured");
+      if (snap) return tr("Server ignores ping");
+      return after?.up ? tr("Relay {0} ms · game server not known yet", [ms(after.rtt_ms)]) : tr("Game server not known yet");
     }
-    if (afterToRelay) return "Measured to the relay";
-    return analyzing ? "Measuring…" : "Not measured yet";
+    if (afterToRelay) return tr("Measured to the relay");
+    return analyzing ? tr("Measuring…") : tr("Not measured yet");
   })();
 
   // ---- the big button ----------------------------------------------------
@@ -294,37 +296,34 @@ export function GamePanel(props: Props) {
   const caption: ReactNode = (() => {
     switch (btn) {
       case "setup":
-        return "Lowpath needs a relay server to route your game through.";
+        return tr("Lowpath needs a relay server to route your game through.");
       case "blocked":
         return captureMode === "route" ? (
-          <>Lowpath doesn't know which program {game.name} runs as. Start it, then use <b>Add game</b>.</>
+          <>{tr("Lowpath doesn't know which program ")}{game.name}{tr(" runs as. Start it, then use ")}<b>{tr("Add game")}</b>.</>
         ) : (
-          <>Proxy mode needs {game.name}'s server address. Switch to Route mode in Settings → Network.</>
+          <>{tr("Proxy mode needs ")}{game.name}{tr("'s server address. Switch to Route mode in Settings → Network.")}</>
         );
       case "starting":
-        return "Connecting to the relay…";
+        return tr("Connecting to the relay…");
       case "stopping":
-        return "Putting your traffic back on the normal route…";
+        return tr("Putting your traffic back on the normal route…");
       case "waiting":
         return (
-          <>
-            Now launch <b>{game.name}</b>. Lowpath picks up its traffic automatically.
-          </>
+          <>{tr("Now launch ")}<b>{game.name}</b>{tr(". Lowpath picks up its traffic automatically.")}</>
         );
       case "down":
-        return settings.kill_switch ? "Every route is down. Kill switch is holding game traffic until one recovers." : "Every route is down. Your game is on its normal route until one recovers.";
+        return settings.kill_switch ? tr("Every route is down. Kill switch is holding game traffic until one recovers.") : tr("Every route is down. Your game is on its normal route until one recovers.");
       case "on":
-        if (demo) return <>Simulated game traffic is riding {relayLabel}.</>;
-        if (routeCapture) return <>Routing <b>{procText}</b> through {relayLabel}.</>;
+        if (demo) return <>{tr("Simulated game traffic is riding ")}{tr(relayLabel)}.</>;
+        if (routeCapture) return <>{tr("Routing ")}<b>{procText}</b>{tr(" through ")}{tr(relayLabel)}.</>;
         return (
-          <>
-            Point {game.name} at <b className="num">{snap?.listen}</b>
+          <>{tr("Point ")}{game.name}{tr(" at ")}<b className="num">{tr(snap?.listen)}</b>
           </>
         );
       default:
-        if (analyzing) return "Measuring the routes…";
-        if (otherGameName) return <>Boosting will move from {otherGameName} to {game.name}.</>;
-        return demo || captureMode !== "route" ? "Press Boost to start." : <>Press Boost, then launch {game.name}.</>;
+        if (analyzing) return tr("Measuring the routes…");
+        if (otherGameName) return <>{tr("Boosting will move from ")}{tr(otherGameName)}{tr(" to ")}{game.name}.</>;
+        return demo || captureMode !== "route" ? tr("Press Boost to start.") : <>{tr("Press Boost, then launch ")}{game.name}.</>;
     }
   })();
 
@@ -339,7 +338,17 @@ export function GamePanel(props: Props) {
     <div className="game">
       <Banner game={game} status={<StatusPill status={pill} />} />
 
-      {btn === "setup" ? (
+      {!demo && game.transport === "tcp" ? (
+        <>
+          <section className="card transport-note" role="note">
+            <h2>{tr("TCP traffic goes direct")}</h2>
+            <p className="muted">{tr("Granado Espada uses TCP for its game connections. Lowpath currently routes IPv4 UDP only. Game detection and server diagnostics are available; TCP acceleration is not implemented.")}</p>
+            <p className="muted">{tr("Chuangtian and Steam SEA · ge.exe")}</p>
+            <button className="btn" onClick={onOpenDiagnostics}>{tr("View Diagnostics")}</button>
+          </section>
+          <CurrentServer gameId={game.id} gameName={game.name} />
+        </>
+      ) : btn === "setup" ? (
         <>
           <section className="card setup-wrap">
             <Setup gameName={game.name} onOpenRelays={onOpenRelays} onEnableLoopback={onEnableLoopback} />
@@ -352,44 +361,42 @@ export function GamePanel(props: Props) {
           <section className={`card control ${isOn ? "control-on" : ""}`}>
             <div className="control-stats">
               <div className="stat-main">
-                <div className="k">{isOn ? "Ping now" : "Expected ping"}</div>
+                <div className="k">{tr(isOn ? "Ping now" : "Expected ping")}</div>
                 <div className="v num">
-                  <span className={showPing ? `q-${quality(after)}` : "faint"}>{showPing ? ms(after!.rtt_ms) : "—"}</span>
+                  <span className={showPing ? `q-${quality(after)}` : "faint"}>{tr(showPing ? ms(after!.rtt_ms) : "—")}</span>
                   {showPing && <small>ms</small>}
                 </div>
                 <div className="s">{pingCaption}</div>
               </div>
               <div className="stat-side">
                 <div>
-                  <div className="k">Packet loss</div>
+                  <div className="k">{tr("Packet loss")}</div>
                   <div className={`v num ${lossQ ? `q-${lossQ}` : "faint"}`}>
-                    {after?.up ? pct(after.loss_pct) : "—"}
+                    {tr(after?.up ? pct(after.loss_pct) : "—")}
                     {after?.up && <small>%</small>}
                   </div>
                 </div>
                 <div>
-                  <div className="k">Stability</div>
-                  <div className={`v ${stab ? `q-${stab.q}` : "faint"}`}>{stab ? stab.word : "—"}</div>
+                  <div className="k">{tr("Stability")}</div>
+                  <div className={`v ${stab ? `q-${stab.q}` : "faint"}`}>{tr(stab ? stab.word : "—")}</div>
                 </div>
               </div>
             </div>
             <div className="control-actions">
-              <label className="field-label" htmlFor="server-pick">
-                Server
-              </label>
+              <label className="field-label" htmlFor="server-pick">{tr("Server")}</label>
               <select id="server-pick" className="select" value={choice} onChange={(e) => pick(e.target.value)} disabled={busy != null || routes.length === 0}>
-                {game.smart && <option value="smart">Auto · best route{routes.length > 1 ? `s (${routes.length})` : ""}</option>}
+                {game.smart && <option value="smart">{routes.length > 1 ? tr("Auto · best routes ({0})", [routes.length]) : tr("Auto · best route")}</option>}
                 {regionOpts.map((c) => (
                   <option key={c} value={`region:${c}`}>
-                    {continents.length > 1 ? `Best in ${c}` : "Best route"}
+                    {tr(continents.length > 1 ? `Best in ${c}` : "Best route")}
                   </option>
                 ))}
                 {routes.map((r) => {
                   const st = analysis?.paths?.[r.id];
                   return (
                     <option key={r.id} value={`route:${r.id}`}>
-                      {r.label}
-                      {st?.up ? ` · ${ms(st.rtt_ms)} ms` : ""}
+                      {tr(r.label)}
+                      {tr(st?.up ? ` · ${ms(st.rtt_ms)} ms` : "")}
                     </option>
                   );
                 })}
@@ -399,14 +406,12 @@ export function GamePanel(props: Props) {
                 <div className="control-caption boost-refused" role="alert">
                   <ShieldAlert size={14} style={{ flex: "none" }} />
                   <span>
-                    {refused.message}.{" "}
+                    {tr(refused.message)}.{tr(" ")}
                     <button
                       className="link"
                       onClick={() => apply(choice, true)}
-                      title="Start route mode next to it. The game's packets may go through either program, or get lost."
-                    >
-                      Boost anyway
-                    </button>
+                      title={tr("Start route mode next to it. The game's packets may go through either program, or get lost.")}
+                    >{tr("Boost anyway")}</button>
                   </span>
                 </div>
               ) : (
@@ -433,46 +438,38 @@ export function GamePanel(props: Props) {
 
           {loopbackOnly && (
             <div className="note">
-              <Wifi size={14} /> You're on the test relay on this PC: it proves the route works, but won't lower your ping.{" "}
-              <button className="link" onClick={onOpenRelays}>
-                Add a real server
-              </button>
+              <Wifi size={14} />{tr(" You're on the test relay on this PC: it proves the route works, but won't lower your ping.")}{tr(" ")}
+              <button className="link" onClick={onOpenRelays}>{tr("Add a real server")}</button>
             </div>
           )}
 
           {snap && snap.after.up && snap.after.jitter_ms > 8 && (
             <div className="tip">
-              <Info size={15} /> Jitter is high on every route. The cause may be local (Wi-Fi, or another device using bandwidth), which Lowpath can't fix.
-            </div>
+              <Info size={15} />{tr(" Jitter is high on every route. The cause may be local (Wi-Fi, or another device using bandwidth), which Lowpath can't fix.")}</div>
           )}
 
           <div className="more">
             <button className="more-toggle" onClick={toggleDetails} aria-expanded={details}>
-              <ChevronDown size={16} className={details ? "rot" : ""} /> Details
-              <span className="more-hint">graph, routes, traffic</span>
+              <ChevronDown size={16} className={details ? "rot" : ""} />{tr(" Details")}<span className="more-hint">{tr("graph, routes, traffic")}</span>
             </button>
             {details && (
               <div className="more-body">
                 <div className="card graph-card">
                   <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-                    <span className="section-label">Live ping · last 60s</span>
+                    <span className="section-label">{tr("Live ping · last 60s")}</span>
                     <span className="graph-legend" style={{ marginLeft: "auto" }}>
                       <span>
-                        <i style={{ background: "var(--graph-before)" }} />
-                        Normal route
-                      </span>
+                        <i style={{ background: "var(--graph-before)" }} />{tr("Normal route")}</span>
                       <span>
                         <i style={{ background: "var(--accent)" }} />
-                        Lowpath{afterToRelay ? " (to relay)" : ""}
+                        Lowpath{tr(afterToRelay ? " (to relay)" : "")}
                       </span>
                     </span>
                   </div>
                   {snap ? (
                     <LiveGraph points={history} now={now} />
                   ) : (
-                    <div className="empty-list" style={{ height: 150, display: "grid", placeItems: "center" }}>
-                      The graph starts when you press Boost.
-                    </div>
+                    <div className="empty-list" style={{ height: 150, display: "grid", placeItems: "center" }}>{tr("The graph starts when you press Boost.")}</div>
                   )}
                 </div>
 
@@ -480,46 +477,38 @@ export function GamePanel(props: Props) {
 
                 <div className="routes">
                   <div className="routes-head section-label">
-                    <span>Routes</span>
-                    <span style={{ textAlign: "right" }}>Ping</span>
-                    <span style={{ textAlign: "right" }}>Loss</span>
-                    <span style={{ textAlign: "right" }}>Jitter</span>
+                    <span>{tr("Routes")}</span>
+                    <span style={{ textAlign: "right" }}>{tr("Ping")}</span>
+                    <span style={{ textAlign: "right" }}>{tr("Loss")}</span>
+                    <span style={{ textAlign: "right" }}>{tr("Jitter")}</span>
                     <span />
                   </div>
                   {routes.map((r) => (
-                    <RouteRow key={r.id} title={r.label} desc={[r.region, r.continent].filter(Boolean).join(" · ")} stats={statsFor(r.id)} loading={analyzing} active={statsFor(r.id)?.active} />
+                    <RouteRow key={r.id} title={tr(r.label)} desc={[r.region, r.continent].filter(Boolean).join(" · ")} stats={statsFor(r.id)} loading={analyzing} active={statsFor(r.id)?.active} />
                   ))}
-                  {routes.length === 0 && <div className="empty-list">No routes yet.</div>}
+                  {routes.length === 0 && <div className="empty-list">{tr("No routes yet.")}</div>}
                   {!snap && analysis?.loaded && (
-                    <div className="muted" role="note" style={{ fontSize: 12, padding: "6px 2px 0" }}>
-                      Measured while the bufferbloat test was filling your connection, so these pings are higher than normal. Re-test routes for normal
-                      numbers.
-                    </div>
+                    <div className="muted" role="note" style={{ fontSize: 12, padding: "6px 2px 0" }}>{tr("Measured while the bufferbloat test was filling your connection, so these pings are higher than normal. Re-test routes for normal numbers.")}</div>
                   )}
                 </div>
 
                 <div className="facts">
-                  <span>
-                    Duplication: <b>{DUP_LABEL[settings.dup_level]}</b>
+                  <span>{tr("Duplication: ")}<b>{tr(DUP_LABEL[settings.dup_level])}</b>
                   </span>
-                  <span>
-                    Parallel routes: <b className="num">{snap ? `${snap.copies} of ${snap.paths?.length ?? 0}` : "—"}</b>
+                  <span>{tr("Parallel routes: ")}<b className="num">{tr(snap ? `${snap.copies} of ${snap.paths?.length ?? 0}` : "—")}</b>
                   </span>
-                  <span>
-                    Duplicates dropped: <b className="num">{snap ? snap.dups_dropped.toLocaleString() : "—"}</b>
+                  <span>{tr("Duplicates dropped: ")}<b className="num">{tr(snap ? snap.dups_dropped.toLocaleString() : "—")}</b>
                   </span>
-                  <span>
-                    Capture: <b>{captureMode === "route" ? "Route mode" : "Proxy mode"}</b>
+                  <span>{tr("Capture: ")}<b>{tr(captureMode === "route" ? "Route mode" : "Proxy mode")}</b>
                   </span>
                   {sess && live.wifi && (
-                    <span title={live.wifi.message || live.wifi.notes?.join(" ") || undefined}>
-                      Wi-Fi scans: <b>{WIFI_TUNE[live.wifi.state]}</b>
+                    <span title={tr(live.wifi.message || live.wifi.notes?.join(" ") || undefined)}>{tr("Wi-Fi scans: ")}<b>{tr(WIFI_TUNE[live.wifi.state])}</b>
                     </span>
                   )}
                   <span className="spacer" />
                   <button className="btn btn-sm" onClick={analyze} disabled={analyzing || !game.routable || !!snap}>
                     {analyzing ? <Loader2 size={14} className="spin" /> : <RotateCw size={14} />}
-                    {analyzing ? "Measuring…" : "Re-test routes"}
+                    {tr(analyzing ? "Measuring…" : "Re-test routes")}
                   </button>
                 </div>
               </div>
@@ -548,11 +537,11 @@ function BoostButton({ state, gameName, onClick }: { state: string; gameName: st
       className={`boost-btn ${on ? "boost-btn-on" : ""}`}
       onClick={onClick}
       disabled={busy || state === "blocked"}
-      aria-label={on ? `Stop optimizing ${gameName}` : `Boost ${gameName}`}
+      aria-label={tr(on ? `Stop optimizing ${gameName}` : `Boost ${gameName}`)}
       aria-pressed={on}
     >
       {busy ? <Loader2 size={18} className="spin" /> : on ? <Power size={18} /> : <Zap size={18} />}
-      {state === "starting" ? "Starting…" : state === "stopping" ? "Stopping…" : on ? "Stop" : "Boost"}
+      {tr(state === "starting" ? "Starting…" : state === "stopping" ? "Stopping…" : on ? "Stop" : "Boost")}
     </button>
   );
 }
@@ -561,7 +550,7 @@ function BoostButton({ state, gameName, onClick }: { state: string; gameName: st
 // the transparent title logo on top, or the game's own icon and name.
 function Banner({ game, status }: { game: Game; status: ReactNode }) {
   const [hero, setHero] = useState(() => hasArt(game.id, "hero"));
-  const [logo, setLogo] = useState(() => hasArt(game.id, "logo"));
+  const [logo, setLogo] = useState(() => game.id !== "granado-espada" && hasArt(game.id, "logo"));
   return (
     <section className={`gbanner ${hero ? "" : "gbanner-plain"}`} style={{ "--game": game.color } as CSSProperties}>
       {hero && <ArtImg id={game.id} kind="hero" className="gbanner-img" onMissing={() => setHero(false)} />}
@@ -580,8 +569,8 @@ function Banner({ game, status }: { game: Game; status: ReactNode }) {
           </h1>
         )}
         <div className="gbanner-meta">
-          {game.genre}
-          {game.running && <span className="badge-live">● Running</span>}
+          {tr(game.genre)}
+          {game.running && <span className="badge-live">{tr("● Running")}</span>}
         </div>
       </div>
     </section>
@@ -602,20 +591,20 @@ function Setup({ gameName, onOpenRelays, onEnableLoopback }: { gameName: string;
   };
   return (
     <div className="setup">
-      <h2>One quick step before you boost</h2>
-      <div className="muted">Lowpath sends {gameName}'s traffic through a relay server. Pick how you want to start.</div>
+      <h2>{tr("One quick step before you boost")}</h2>
+      <div className="muted">{tr("Lowpath sends ")}{tr(gameName)}{tr("'s traffic through a relay server. Pick how you want to start.")}</div>
       <div className="setup-cards">
         <button className="setup-card" onClick={enable} disabled={busy}>
           <span className="setup-icon">{busy ? <Loader2 size={22} className="spin" /> : <Wifi size={22} />}</span>
-          <span className="t">Try it on this PC</span>
-          <span className="d">Turns on the built-in test relay. Proves everything works; it won't lower your ping.</span>
+          <span className="t">{tr("Try it on this PC")}</span>
+          <span className="d">{tr("Turns on the built-in test relay. Proves everything works; it won't lower your ping.")}</span>
         </button>
         <button className="setup-card" onClick={onOpenRelays}>
           <span className="setup-icon">
             <Plus size={22} />
           </span>
-          <span className="t">Add my server</span>
-          <span className="d">Use a relay on your own VPS, close to the game's servers. This is what lowers ping.</span>
+          <span className="t">{tr("Add my server")}</span>
+          <span className="d">{tr("Use a relay on your own VPS, close to the game's servers. This is what lowers ping.")}</span>
         </button>
       </div>
     </div>
@@ -632,8 +621,8 @@ function RouteRow(props: { title: string; desc: string; stats?: Stats; loading?:
       </span>
     ) : (
       <span className="metric num">
-        {stats ? (stats.up ? v : "—") : "—"}
-        {stats?.up && <small>{unit}</small>}
+        {tr(stats ? (stats.up ? v : "—") : "—")}
+        {stats?.up && <small>{tr(unit)}</small>}
       </span>
     );
   return (
@@ -642,16 +631,16 @@ function RouteRow(props: { title: string; desc: string; stats?: Stats; loading?:
         <span style={{ width: 18 }} />
         <span style={{ minWidth: 0 }}>
           <span className="title" style={{ display: "block" }}>
-            {title}
-            {active && <span className="carrying">● live</span>}
+            {tr(title)}
+            {active && <span className="carrying">{tr("● live")}</span>}
           </span>
-          <span className="desc">{desc}</span>
+          <span className="desc">{tr(desc)}</span>
         </span>
       </span>
       {metric(stats ? ms(stats.rtt_ms) : "", "ms")}
       {metric(stats ? pct(stats.loss_pct) : "", "%")}
       {metric(stats ? ms(stats.jitter_ms) : "", "ms")}
-      <span style={{ display: "grid", placeItems: "center" }} title={q ? `Quality: ${q}` : undefined}>
+      <span style={{ display: "grid", placeItems: "center" }} title={tr(q ? `Quality: ${q}` : undefined)}>
         {q && !loading ? <span className={`qdot q-${q}`} /> : <span className="qdot" style={{ color: "var(--border-strong)" }} />}
       </span>
     </div>

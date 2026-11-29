@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Radar } from "lucide-react";
 import { api } from "../api";
@@ -42,15 +43,15 @@ export function Mapping({ onDone }: { onDone: (m: MappingResult | null) => void 
         <div className="radar">
           <Radar size={36} />
         </div>
-        <h2 style={{ margin: "26px 0 4px", fontSize: 19 }}>{result ? "Routes mapped" : "Preparing the best routes for you…"}</h2>
+        <h2 style={{ margin: "26px 0 4px", fontSize: 19 }}>{tr(result ? "Routes mapped" : "Preparing the best routes for you…")}</h2>
         <div className="muted">
-          {failed
+          {tr(failed
             ? "Couldn't reach the relays. You can still browse; try Analyze later."
             : result
               ? `${result.relays} relays probed · best: ${result.best} (${ms(result.best_ms)} ms${result.loaded ? ", measured during the bufferbloat test" : ""})`
-              : "Measuring latency to every relay near you"}
+              : "Measuring latency to every relay near you")}
         </div>
-        <div className="progress" aria-label="Route mapping progress" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="progress" aria-label={tr("Route mapping progress")} role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
           <div style={{ width: `${progress}%` }} />
         </div>
       </div>

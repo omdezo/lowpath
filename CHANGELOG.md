@@ -9,6 +9,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- English/Simplified Chinese UI with an immediate language switch in General
+  settings, a remembered local preference, and translated controls, status,
+  diagnostics labels and common errors.
+- Granado Espada profile for 创天 and Steam SEA (`ge.exe`, Steam app 663090),
+  bilingual search and explicit TCP diagnostics-only status. The real-mode
+  API refuses unsupported TCP boosts; the demo remains usable.
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and
