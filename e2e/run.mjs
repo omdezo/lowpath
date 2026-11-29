@@ -204,7 +204,7 @@ async function serviceSplit(browser, importFile) {
   const uiLog = fs.createWriteStream(path.join(OUT, "lowpath-frontend.log"));
   const ui = spawn(APP, ["-headless", "-no-elevate", "-addr", `127.0.0.1:${port}`, "-data", uiData, "-service-pipe", pipe], { windowsHide: true });
   ui.stdout.pipe(uiLog);
-  const page = await (await browser.newContext({ viewport: { width: 1100, height: 720 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1100, height: 720 }, locale: "en-US" })).newPage();
   try {
     const { link } = await launchLink(ui, uiLog);
     await page.goto(link);
@@ -454,7 +454,7 @@ async function main() {
   fs.writeFileSync(wifiFile, JSON.stringify(WIFI));
   const { app, link } = await startApp(data, importFile, `http://127.0.0.1:${speed.address().port}`, inventory, wifiFile);
   const browser = await chromium.launch({ channel: "msedge", headless: true });
-  const page = await (await browser.newContext({ viewport: { width: 1100, height: 720 } })).newPage();
+  const page = await (await browser.newContext({ viewport: { width: 1100, height: 720 }, locale: "en-US" })).newPage();
   let helper;
   try {
     // 1. Open the app: no account, straight to the game library.

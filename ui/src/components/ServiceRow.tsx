@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import type { Platform } from "../types";
@@ -15,9 +16,7 @@ export function ServiceRow({ platform, demo }: { platform: Platform | null; demo
         <ShieldCheck size={16} />
       </span>
       <div className="txt">
-        <div className="t">
-          Background service
-          <span className={`tag ${view.tag}`}>{view.label}</span>
+        <div className="t">{tr("Background service")}<span className={`tag ${view.tag}`}>{tr(view.label)}</span>
         </div>
         <div className="d">{view.text}</div>
       </div>
@@ -29,40 +28,37 @@ function describe(state: string, message: string | undefined, demo: boolean): { 
   switch (state) {
     case "in_use":
       return {
-        label: "In use",
+        label: tr("In use"),
         tag: "tag-accent",
-        text: "Routing runs in the Lowpath service, which has the rights packet capture needs, so this window never asks for administrator rights, after a restart of the PC too.",
+        text: tr("Routing runs in the Lowpath service, which has the rights packet capture needs, so this window never asks for administrator rights, after a restart of the PC too."),
       };
     // For running and stopped, message is the window's own reason for not
     // using the service (it wouldn't start, didn't answer, -no-service).
     case "running":
       return {
-        label: "Not used",
+        label: tr("Not used"),
         tag: "",
         text: demo
-          ? "The service is installed and running, but the demo runs its own simulated network in this window."
-          : `The service is installed and running, but this window runs its own engine${message ? `: ${message}` : ""}.`,
+          ? tr("The service is installed and running, but the demo runs its own simulated network in this window.")
+          : tr("The service is installed and running, but this window runs its own engine{0}.", [message ? `: ${message}` : ""]),
       };
     case "stopped":
       return {
-        label: "Stopped",
+        label: tr("Stopped"),
         tag: "",
         text: message
-          ? `The service is installed but stopped, and this window runs its own engine: ${message}.`
-          : "The service is installed but stopped. Lowpath starts it the next time it opens.",
+          ? tr("The service is installed but stopped, and this window runs its own engine: {0}.", [message])
+          : tr("The service is installed but stopped. Lowpath starts it the next time it opens."),
       };
     case "not_installed":
       return {
-        label: "Not installed",
+        label: tr("Not installed"),
         tag: "",
         text: (
-          <>
-            Without it, route mode needs Lowpath to run as administrator. Install the service once with <code className="inline-code">lowpathsvc install</code> (one
-            administrator prompt) and Lowpath won't ask again.
-          </>
+          <>{tr("Without it, route mode needs Lowpath to run as administrator. Install the service once with ")}<code className="inline-code">lowpathsvc install</code>{tr(" (one administrator prompt) and Lowpath won't ask again.")}</>
         ),
       };
     default:
-      return { label: "—", tag: "", text: `Couldn't ask Windows about the service${message ? `: ${message}` : ""}.` };
+      return { label: "—", tag: "", text: tr("Couldn't ask Windows about the service{0}.", [message ? `: ${message}` : ""]) };
   }
 }

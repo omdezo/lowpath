@@ -1231,6 +1231,14 @@ a restart that can't help.
 Settings adds `"capture_mode": "route" | "proxy"` and `"loopback_relay": bool`.
 
 Game view adds `"custom": bool` and keeps `"processes": string[]`.
+Catalog entries may also provide `"aliases": string[]` for library search
+and `"transport": "tcp"` for detection/diagnostics-only profiles. An absent
+transport keeps the existing UDP routing behavior. In real mode, TCP-only
+profiles have `routable: false`, even when relays are configured, and
+`POST /api/apply` returns 409 `unsupported_transport` before starting capture
+or replacing a session. Demo mode may still simulate these profiles.
+Granado Espada uses this boundary for both Chuangtian and Steam SEA
+(`ge.exe`, Steam app 663090); its TCP traffic stays direct.
 
 | Method | Path | Body | Response |
 |---|---|---|---|

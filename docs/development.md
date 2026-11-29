@@ -186,6 +186,16 @@ docs/              architecture, roadmap, guides
 
 ## Tests
 
+The UI localization checks run with `cd ui; npm test` (Node.js 22.18+).
+They cover language switching, interpolation, English fallback and protection
+of addresses and process names. `npm run build` also checks TypeScript.
+After building `bin/lowpath.exe` with the current UI, run
+`cd e2e; npm ci; npm run test:localization` for the Edge browser checks.
+`LOWPATH_E2E_APP` can point to a different app binary. These checks cover
+Chinese defaults, persistent language selection, bilingual game search,
+and the real-mode TCP notice without requiring an installed or running game,
+administrator rights, or a configured relay.
+
 ```powershell
 go vet ./...
 go test ./...

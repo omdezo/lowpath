@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useMemo, useState } from "react";
 import { Plus, Star, Trash2 } from "lucide-react";
 import type { Game } from "../types";
@@ -22,7 +23,7 @@ export function Library({ games, recent, query, selected, optimizingId, onSelect
 
   const { top, rest } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = games.filter((g) => !q || g.name.toLowerCase().includes(q) || g.genre.toLowerCase().includes(q));
+    let list = games.filter((g) => !q || [g.name, g.genre, ...(g.aliases ?? [])].some(value => value.toLowerCase().includes(q)));
     if (tab === "fav") list = list.filter((g) => g.favorite);
     if (tab === "installed") list = list.filter((g) => g.installed || g.running);
     list = [...list].sort((a, b) => a.name.localeCompare(b.name));
@@ -48,13 +49,13 @@ export function Library({ games, recent, query, selected, optimizingId, onSelect
           </span>
           <span className="sub">
             {optimizingId === g.id ? (
-              <span className="badge-live">● Optimizing</span>
+              <span className="badge-live">{tr("● Optimizing")}</span>
             ) : g.running ? (
-              <span className="badge-live">● Running</span>
+              <span className="badge-live">{tr("● Running")}</span>
             ) : (
               g.genre
             )}
-            {g.custom && !/custom/i.test(g.genre) && <span className="tag">Custom</span>}
+            {g.custom && !/custom/i.test(g.genre) && <span className="tag">{tr("Custom")}</span>}
           </span>
         </span>
         <span style={{ width: g.custom ? 54 : 26, flex: "none" }} />
@@ -63,8 +64,8 @@ export function Library({ games, recent, query, selected, optimizingId, onSelect
         <button
           className="star remove"
           style={{ position: "absolute", right: 34, top: "50%", transform: "translateY(-50%)" }}
-          aria-label={`Remove ${g.name} from the library`}
-          title="Remove custom game"
+          aria-label={tr(`Remove ${g.name} from the library`)}
+          title={tr("Remove custom game")}
           onClick={() => onRemoveGame(g)}
         >
           <Trash2 size={14} />
@@ -74,7 +75,7 @@ export function Library({ games, recent, query, selected, optimizingId, onSelect
         className="star"
         style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)" }}
         aria-pressed={g.favorite}
-        aria-label={g.favorite ? `Remove ${g.name} from favorites` : `Add ${g.name} to favorites`}
+        aria-label={tr(g.favorite ? `Remove ${g.name} from favorites` : `Add ${g.name} to favorites`)}
         onClick={() => onFavorite(g.id)}
       >
         <Star size={15} fill={g.favorite ? "currentColor" : "none"} />
@@ -83,42 +84,37 @@ export function Library({ games, recent, query, selected, optimizingId, onSelect
   );
 
   return (
-    <aside className="library" aria-label="Game library">
+    <aside className="library" aria-label={tr("Game library")}>
       <div className="library-head">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div className="section-label">Game library</div>
-          <button className="btn btn-xs btn-ghost" onClick={onAddGame} title="Add a game that isn't in the list">
-            <Plus size={14} /> Add game
-          </button>
+          <div className="section-label">{tr("Game library")}</div>
+          <button className="btn btn-xs btn-ghost" onClick={onAddGame} title={tr("Add a game that isn't in the list")}>
+            <Plus size={14} />{tr(" Add game")}</button>
         </div>
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>
-            All
+          <button role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>{tr("All")}</button>
+          <button role="tab" aria-selected={tab === "fav"} onClick={() => setTab("fav")}>{tr("Favorites")}{tr(counts.fav ? ` ${counts.fav}` : "")}
           </button>
-          <button role="tab" aria-selected={tab === "fav"} onClick={() => setTab("fav")}>
-            Favorites{counts.fav ? ` ${counts.fav}` : ""}
-          </button>
-          <button role="tab" aria-selected={tab === "installed"} onClick={() => setTab("installed")}>
-            Installed{counts.installed ? ` ${counts.installed}` : ""}
+          <button role="tab" aria-selected={tab === "installed"} onClick={() => setTab("installed")}>{tr("Installed")}{tr(counts.installed ? ` ${counts.installed}` : "")}
           </button>
         </div>
       </div>
       <div className="game-list">
         {top.length > 0 && (
           <>
-            <div className="group section-label">Recent</div>
+            <div className="group section-label">{tr("Recent")}</div>
             {top.map(row)}
-            <div className="group section-label">All games</div>
+            <div className="group section-label">{tr("All games")}</div>
           </>
         )}
         {rest.map(row)}
         {top.length + rest.length === 0 && (
           <div className="empty-list">
-            {tab === "fav"
+            {tr(tab === "fav"
               ? "No favorites yet. Hover a game and tap the star."
               : tab === "installed"
                 ? "No supported games found on this PC."
-                : `No games match “${query}”.`}
+                : `No games match “${query}”.`)}
           </div>
         )}
       </div>

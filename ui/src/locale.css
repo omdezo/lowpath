@@ -1,0 +1,24 @@
+/* Keep the existing layout while allowing CJK labels and descriptions to wrap. */
+html:lang(zh-CN) .section-label,
+html:lang(zh-CN) .field-label {
+  letter-spacing: 0.02em;
+}
+
+.setting .language-select {
+  width: 180px;
+  flex: 0 0 180px;
+}
+
+.transport-note {
+  padding: 24px;
+}
+
+.transport-note h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.transport-note p {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}

@@ -1,3 +1,4 @@
+import { t as tr, useLanguage } from "./i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Radio, Search, Settings as Gear, WifiOff, Zap } from "lucide-react";
 import { api, ApiError, describeError, subscribeLive } from "./api";
@@ -25,6 +26,7 @@ type Phase = "loading" | "offline" | "unauthorized" | "mapping" | "main";
 const notConnected = (e: unknown) => e instanceof ApiError && e.status === 401;
 
 export function App() {
+  useLanguage();
   const [phase, setPhase] = useState<Phase>("loading");
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -177,7 +179,7 @@ export function App() {
       const favorites = (await api.favorite(id)).favorites ?? [];
       setGames((gs) => gs.map((g) => ({ ...g, favorite: favorites.includes(g.id) })));
     } catch (e) {
-      pushToast("error", describeError(e, "Couldn't update favorites").msg);
+      pushToast("error", describeError(e, tr("Couldn't update favorites")).msg);
     }
   };
 
@@ -190,21 +192,21 @@ export function App() {
     setShowAddGame(false);
     setGames((gs) => [...gs.filter((x) => x.id !== g.id), { ...g, custom: true }]);
     selectGame(g.id);
-    pushToast("success", `${g.name} is in your library. Press BOOST, then launch it.`, "Game added");
+    pushToast("success", tr("{0} is in your library. Press BOOST, then launch it.", [g.name]), tr("Game added"));
     // The add response may not carry the library flags (running, routable…);
     // the bootstrap list is the source of truth.
     api.bootstrap().then((b) => setGames(b.games ?? []), () => {});
   };
 
   const removeGame = async (g: Game) => {
-    if (!window.confirm(`Remove ${g.name} from your library?`)) return;
+    if (!window.confirm(tr("Remove {0} from your library?", [g.name]))) return;
     try {
       await api.deleteCustomGame(g.id);
       setGames((gs) => gs.filter((x) => x.id !== g.id));
       setRecent((r) => r.filter((x) => x !== g.id));
       if (selected === g.id) setSelected(null);
     } catch (e) {
-      const d = describeError(e, `Couldn't remove ${g.name}`);
+      const d = describeError(e, tr("Couldn't remove {0}", [g.name]));
       pushToast("error", d.msg, d.title);
     }
   };
@@ -215,7 +217,7 @@ export function App() {
       setSettings(await api.saveSettings({ ...settings, loopback_relay: true }));
       await refreshRelays();
     } catch (e) {
-      const d = describeError(e, "Couldn't turn on the loopback test relay");
+      const d = describeError(e, tr("Couldn't turn on the loopback test relay"));
       pushToast("error", d.msg, d.title);
     }
   };
@@ -234,10 +236,8 @@ export function App() {
       <div className="mapping">
         <div className="mapping-inner">
           <WifiOff size={36} color="var(--bad)" />
-          <h2 style={{ margin: "18px 0 4px", fontSize: 19 }}>This page isn't connected to Lowpath</h2>
-          <div className="muted">
-            Lowpath only answers its own window. Use the Lowpath window, or close Lowpath and start it again.
-          </div>
+          <h2 style={{ margin: "18px 0 4px", fontSize: 19 }}>{tr("This page isn't connected to Lowpath")}</h2>
+          <div className="muted">{tr("Lowpath only answers its own window. Use the Lowpath window, or close Lowpath and start it again.")}</div>
         </div>
       </div>
     );
@@ -248,11 +248,9 @@ export function App() {
       <div className="mapping">
         <div className="mapping-inner">
           <WifiOff size={36} color="var(--bad)" />
-          <h2 style={{ margin: "18px 0 4px", fontSize: 19 }}>Can't reach the Lowpath service</h2>
-          <div className="muted">Start Lowpath, then retry.</div>
-          <button className="btn" style={{ marginTop: 18 }} onClick={load}>
-            Retry
-          </button>
+          <h2 style={{ margin: "18px 0 4px", fontSize: 19 }}>{tr("Can't reach the Lowpath service")}</h2>
+          <div className="muted">{tr("Start Lowpath, then retry.")}</div>
+          <button className="btn" style={{ marginTop: 18 }} onClick={load}>{tr("Retry")}</button>
         </div>
       </div>
     );
@@ -268,8 +266,9 @@ export function App() {
     return <Mapping onDone={() => setPhase("main")} />;
   }
 
-  const game = games.find((g) => g.id === selected) ?? null;
-  const sessGame = live?.session ? games.find((g) => g.id === live.session!.game_id) : null;
+  const visibleGames = games.map(g => ({ ...g, name: g.custom ? g.name : tr(g.name), genre: tr(g.genre), aliases: [...(g.aliases ?? []), g.name, g.genre] }));
+  const game = visibleGames.find((g) => g.id === selected) ?? null;
+  const sessGame = live?.session ? visibleGames.find((g) => g.id === live.session!.game_id) : null;
   // Route mode is chosen but this process can't open the capture driver.
   const captureBlocked = !boot.demo && settings.capture_mode === "route" && !!platform && !platform.capture.available;
 
@@ -282,28 +281,27 @@ export function App() {
         </div>
         <label className="search">
           <Search size={16} />
-          <input ref={searchRef} placeholder="Search games…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search games" />
+          <input ref={searchRef} placeholder={tr("Search games…")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={tr("Search games")} />
           {!query && <kbd>Ctrl K</kbd>}
         </label>
         <div className="topbar-right">
           {sessGame && (
-            <button className="chip chip-accent" onClick={() => selectGame(sessGame.id)} title="Go to the optimized game">
+            <button className="chip chip-accent" onClick={() => selectGame(sessGame.id)} title={tr("Go to the optimized game")}>
               <Zap size={13} /> {sessGame.name}
             </button>
           )}
           {boot.demo && (
-            <span className="chip" title="Relays, ISP route and game server are simulated on this PC">
-              <Radio size={13} /> Simulated network
-            </span>
+            <span className="chip" title={tr("Relays, ISP route and game server are simulated on this PC")}>
+              <Radio size={13} />{tr(" Simulated network")}</span>
           )}
-          <button className="btn btn-ghost icon-btn" onClick={() => setShowSettings("network")} aria-label="Settings">
+          <button className="btn btn-ghost icon-btn" onClick={() => setShowSettings("network")} aria-label={tr("Settings")}>
             <Gear size={18} />
           </button>
         </div>
       </header>
 
       <Library
-        games={games}
+        games={visibleGames}
         recent={recent}
         query={query}
         selected={selected}
@@ -317,8 +315,7 @@ export function App() {
       <main className="main">
         {down && (
           <div className="banner banner-bad" style={{ margin: "16px 28px 0" }}>
-            <WifiOff size={16} /> Lost connection to the Lowpath service. Reconnecting…
-          </div>
+            <WifiOff size={16} />{tr(" Lost connection to the Lowpath service. Reconnecting…")}</div>
         )}
         {captureBlocked && platform && (
           <div className="main-banner">
@@ -359,6 +356,7 @@ export function App() {
               otherGameName={sessGame && sessGame.id !== game.id ? sessGame.name : null}
               onError={onError}
               onOpenRelays={() => setShowSettings("relays")}
+              onOpenDiagnostics={() => setShowSettings("diagnostics")}
               onEnableLoopback={enableLoopback}
             />
             {boot.demo && (
@@ -368,7 +366,7 @@ export function App() {
             )}
           </>
         ) : (
-          <Home games={games} recent={recent} demo={boot.demo} onSelect={selectGame} onAddGame={() => setShowAddGame(true)} />
+          <Home games={visibleGames} recent={recent} demo={boot.demo} onSelect={selectGame} onAddGame={() => setShowAddGame(true)} />
         )}
       </main>
 

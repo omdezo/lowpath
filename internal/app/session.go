@@ -93,6 +93,9 @@ func (s *Server) apply(req applyReq) error {
 	if !ok {
 		return failf(404, "not_found", "unknown game")
 	}
+	if g.Transport == "tcp" && !s.net.Demo() {
+		return failf(409, "unsupported_transport", "TCP traffic goes direct: this game supports detection and server diagnostics, but TCP acceleration is not implemented")
+	}
 	paths, err := pickPaths(s.net.Paths(req.GameID), &req)
 	if err != nil {
 		return err

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { Activity } from "lucide-react";
 import type { LineState } from "../types";
 import { fmtMbps, fmtMs } from "../util";
@@ -21,24 +22,18 @@ export function LineBanner({ line }: { line: LineState }) {
     <div className="banner banner-warn" role="alert">
       <Activity size={16} style={{ flex: "none" }} />
       <span style={{ flex: 1 }}>
-        <b>Something on your network is filling the connection</b> ({what[line.direction ?? "download"]}): game ping is up{" "}
-        {rise == null ? "" : <span className="num">+{fmtMs(rise)} ms</span>}
-        {rise == null ? "" : " "}
-        with other traffic at <span className="num">{fmtMbps(other)}</span>
+        <b>{tr("Something on your network is filling the connection")}</b> ({tr(what[line.direction ?? "download"])}{tr("): game ping is up")}{tr(" ")}
+        {rise == null ? "" : <span className="num">+{tr(fmtMs(rise))} ms</span>}
+        {tr(rise == null ? "" : " ")}{tr("with other traffic at ")}<span className="num">{tr(fmtMbps(other))}</span>
         {cap != null && (
           <>
-            {" "}
-            of <span className="num">{fmtMbps(cap)}</span>
+            {tr(" ")}{tr("of ")}<span className="num">{tr(fmtMbps(cap))}</span>
           </>
-        )}{" "}
-        Mbit/s.{" "}
+        )}{tr(" ")}{tr("Mbit/s.")}{tr(" ")}
         {top ? (
-          <>
-            Most of it is <b>{top.name}</b> on this PC (<span className="num">{fmtMbps(topMbps)}</span> Mbit/s): pause it, or downloads, cloud backups or streams on
-            other devices on your network.
-          </>
+          <>{tr("Most of it is ")}<b>{tr(top.name)}</b>{tr(" on this PC (")}<span className="num">{tr(fmtMbps(topMbps))}</span>{tr(" Mbit/s): pause it, or downloads, cloud backups or streams on other devices on your network.")}</>
         ) : (
-          "Pause game updates, downloads, cloud backups or streams on this PC or others on your network."
+          tr("Pause game updates, downloads, cloud backups or streams on this PC or others on your network.")
         )}
       </span>
     </div>

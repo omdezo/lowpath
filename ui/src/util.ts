@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import type { Stats } from "./types";
 
 export type Quality = "good" | "warn" | "bad";
@@ -38,7 +39,7 @@ export function since(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000));
   const m = Math.floor(s / 60);
   const h = Math.floor(m / 60);
-  if (h > 0) return `${h}h ${m % 60}m`;
-  if (m > 0) return `${m}m ${s % 60}s`;
-  return `${s}s`;
+  if (h > 0) return tr("{0}h {1}m", [h, m % 60]);
+  if (m > 0) return tr("{0}m {1}s", [m, s % 60]);
+  return tr("{0}s", [s]);
 }

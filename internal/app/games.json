@@ -20,5 +20,6 @@
   {"id": "tarkov", "name": "Escape from Tarkov", "genre": "Extraction Shooter", "color": "#8C8466", "smart": false, "processes": ["EscapeFromTarkov.exe"], "paths": ["C:\\Battlestate Games\\EFT"]},
   {"id": "poe2", "name": "Path of Exile 2", "genre": "ARPG", "color": "#A8743C", "steam_app": 2694490, "smart": true, "processes": ["PathOfExile.exe", "PathOfExileSteam.exe"], "steam": "Path of Exile 2"},
   {"id": "roblox", "name": "Roblox", "genre": "Sandbox", "color": "#E4E6EB", "smart": true, "processes": ["RobloxPlayerBeta.exe"]},
-  {"id": "fc", "name": "EA Sports FC", "genre": "Sports", "color": "#2FBF71", "steam_app": 3405690, "smart": true, "processes": ["FC25.exe", "FC26.exe"]}
+  {"id": "fc", "name": "EA Sports FC", "genre": "Sports", "color": "#2FBF71", "steam_app": 3405690, "smart": true, "processes": ["FC25.exe", "FC26.exe"]},
+  {"id": "granado-espada", "name": "Granado Espada", "genre": "MMORPG", "color": "#C8A456", "steam_app": 663090, "smart": false, "transport": "tcp", "processes": ["ge.exe"], "steam": "Granado Espada For SEA", "paths": ["C:\\Program Files\\卓越之剑", "C:\\Program Files (x86)\\卓越之剑"], "aliases": ["卓越之剑", "卓越之剑2", "创天", "Steam SEA", "GE", "zhuoyuezhijian"]}
 ]

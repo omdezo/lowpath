@@ -51,7 +51,8 @@ paths at once** so a loss on one path never reaches you, and shows you
 | **Route trace (MTR)** | Settings → Diagnostics measures loss and delay at every router to a relay or server, 200 times each, and says where loss that reaches the destination starts; routers that only skip answering aren't blamed. Over ICMP, or UDP to your relay's port. Exports a text report. |
 | **Live route map** | See *You → Relay → Game server* with the latency of each leg, plus a 60 s live graph. |
 | **Real game art** | Covers, banners and logos from your Steam library, and icons from your installed games. |
-| **Any game** | 22 popular games built in; add any other program that uses UDP in two clicks. |
+| **Game profiles** | 23 games built in, including Granado Espada detection and diagnostics; add any other program that uses UDP in two clicks. |
+| **English and 简体中文** | Switch instantly in Settings → General → Language. The choice is remembered on this PC; Chinese system locales start in Simplified Chinese. |
 | **Self-hosted relays** | Keyed relays with abuse protection, deployed to a VPS over SSH by one script. |
 | **Built-in test relay** | Verify the whole pipeline on your own PC before renting a server. |
 
@@ -173,6 +174,13 @@ Siege, Overwatch 2, Call of Duty, Rocket League, Marvel Rivals, EA Sports FC,
 Roblox, Escape from Tarkov, Destiny 2, Lost Ark, Path of Exile 2, Street
 Fighter 6, Tekken 8 and World of Warcraft — plus **any** other game you add
 from the running programs.
+
+**Granado Espada / 卓越之剑:** one profile recognizes `ge.exe` for both the
+创天 and Steam SEA clients (Steam app 663090). Search by either name, 创天,
+Steam SEA or GE. This is detection and server-diagnostics support: its TCP
+game connections stay direct, and the app explains this instead of starting
+a UDP boost. The simulated demo is still available. TCP acceleration needs
+the TCP transport work on the roadmap.
 
 Known limits today: UDP over IPv4 only (TCP and IPv6 go direct), and some
 anti-cheats may object to the capture driver. Both are tracked on the

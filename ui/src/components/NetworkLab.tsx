@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useState } from "react";
 import { ChevronRight, FlaskConical } from "lucide-react";
 import { api } from "../api";
@@ -14,16 +15,12 @@ export function NetworkLab({ paths }: { paths: PathStatus[] }) {
       return { ...s, [id]: action };
     });
   };
-  const rows: { id: string; label: string }[] = [{ id: "direct", label: "Your ISP (direct route)" }, ...paths.map((p) => ({ id: p.id, label: p.label }))];
+  const rows: { id: string; label: string }[] = [{ id: "direct", label: tr("Your ISP (direct route)") }, ...paths.map((p) => ({ id: p.id, label: p.label }))];
   return (
     <details className="card lab">
       <summary>
         <ChevronRight size={15} className="chev" />
-        <FlaskConical size={15} />
-        Network lab
-        <span className="faint" style={{ fontWeight: 500, fontSize: 12.5 }}>
-          · demo only: break a simulated route and watch Lowpath react
-        </span>
+        <FlaskConical size={15} />{tr("Network lab")}<span className="faint" style={{ fontWeight: 500, fontSize: 12.5 }}>{tr("· demo only: break a simulated route and watch Lowpath react")}</span>
       </summary>
       <div className="lab-rows">
         {rows.map((r) => {
@@ -31,29 +28,19 @@ export function NetworkLab({ paths }: { paths: PathStatus[] }) {
           return (
             <div className="lab-row" key={r.id}>
               <span className="name">
-                {r.label}
-                {s && s !== "restore" && <span className={`chip ${s === "outage" ? "chip-bad" : "chip-warn"}`} style={{ height: 20, marginLeft: 8, fontSize: 11 }}>{s === "outage" ? "outage" : "degraded"}</span>}
+                {tr(r.label)}
+                {s && s !== "restore" && <span className={`chip ${s === "outage" ? "chip-bad" : "chip-warn"}`} style={{ height: 20, marginLeft: 8, fontSize: 11 }}>{tr(s === "outage" ? "outage" : "degraded")}</span>}
               </span>
-              <button className="btn btn-xs" onClick={() => act(r.id, "degrade")}>
-                Degrade
-              </button>
-              <button className="btn btn-xs" onClick={() => act(r.id, "outage")}>
-                Outage
-              </button>
-              <button className="btn btn-xs btn-ghost" onClick={() => act(r.id, "restore")}>
-                Restore
-              </button>
+              <button className="btn btn-xs" onClick={() => act(r.id, "degrade")}>{tr("Degrade")}</button>
+              <button className="btn btn-xs" onClick={() => act(r.id, "outage")}>{tr("Outage")}</button>
+              <button className="btn btn-xs btn-ghost" onClick={() => act(r.id, "restore")}>{tr("Restore")}</button>
             </div>
           );
         })}
         <div className="lab-row" style={{ marginTop: 4 }}>
-          <span className="name faint">All relay routes at once</span>
-          <button className="btn btn-xs" onClick={() => act("all", "outage")}>
-            Outage all
-          </button>
-          <button className="btn btn-xs btn-ghost" onClick={() => act("all", "restore")}>
-            Restore all
-          </button>
+          <span className="name faint">{tr("All relay routes at once")}</span>
+          <button className="btn btn-xs" onClick={() => act("all", "outage")}>{tr("Outage all")}</button>
+          <button className="btn btn-xs btn-ghost" onClick={() => act("all", "restore")}>{tr("Restore all")}</button>
         </div>
       </div>
     </details>

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Radar, Wifi } from "lucide-react";
 import { api } from "../api";
@@ -17,11 +18,11 @@ type Tone = "good" | "warn" | "bad" | "none";
 // -70 good, below -70 weak (where the verdict starts blaming the radio),
 // below -80 very weak.
 function signalWords(rssi: number | null): { tone: Tone; word: string } {
-  if (rssi == null) return { tone: "none", word: "Signal strength unknown" };
-  if (rssi >= -60) return { tone: "good", word: "Strong signal" };
-  if (rssi >= -70) return { tone: "good", word: "Good signal" };
-  if (rssi >= -80) return { tone: "warn", word: "Weak signal" };
-  return { tone: "bad", word: "Very weak signal" };
+  if (rssi == null) return { tone: "none", word: tr("Signal strength unknown") };
+  if (rssi >= -60) return { tone: "good", word: tr("Strong signal") };
+  if (rssi >= -70) return { tone: "good", word: tr("Good signal") };
+  if (rssi >= -80) return { tone: "warn", word: tr("Weak signal") };
+  return { tone: "bad", word: tr("Very weak signal") };
 }
 
 const num = (v: number | null | undefined, digits = 0) => (v == null ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: digits }));
@@ -79,32 +80,31 @@ export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
   const sig = signalWords(l?.rssi_dbm ?? null);
 
   return (
-    <section className="bloat wifi" aria-label="Wi-Fi link" data-testid="wifi-card">
+    <section className="bloat wifi" aria-label={tr("Wi-Fi link")} data-testid="wifi-card">
       <div className="bloat-head">
         <span className="bloat-ico">
           <Wifi size={18} />
         </span>
         <div className="txt">
-          <div className="t">Wi-Fi link</div>
-          <div className="d">Signal, band and speed of the link to your router, read from the system every few seconds.</div>
+          <div className="t">{tr("Wi-Fi link")}</div>
+          <div className="d">{tr("Signal, band and speed of the link to your router, read from the system every few seconds.")}</div>
         </div>
-        <button className="btn" onClick={survey} disabled={!l || surveying} title="Read the access point's load and the networks around it from the adapter's last scan">
-          {surveying ? <Loader2 size={15} className="spin" /> : <Radar size={15} />} Check channel
-        </button>
+        <button className="btn" onClick={survey} disabled={!l || surveying} title={tr("Read the access point's load and the networks around it from the adapter's last scan")}>
+          {surveying ? <Loader2 size={15} className="spin" /> : <Radar size={15} />}{tr(" Check channel")}</button>
       </div>
 
-      {!v && !failed && <div className="bloat-empty muted">Reading the Wi-Fi link…</div>}
-      {failed && <div className="note-warn bloat-note">— The Lowpath service didn't answer; trying again.</div>}
+      {!v && !failed && <div className="bloat-empty muted">{tr("Reading the Wi-Fi link…")}</div>}
+      {failed && <div className="note-warn bloat-note">{tr("— The Lowpath service didn't answer; trying again.")}</div>}
 
       {v && !l && (
         <div className="bloat-result">
           <div className="bloat-verdict">
-            <div className="bloat-grade g-none" aria-label="No reading">
+            <div className="bloat-grade g-none" aria-label={tr("No reading")}>
               —
             </div>
             <div>
-              <div className="t">{v.route === "ethernet" ? "Not on Wi-Fi" : "No Wi-Fi reading"}</div>
-              <div className="d">{v.message || "The system didn't report the Wi-Fi link."}</div>
+              <div className="t">{tr(v.route === "ethernet" ? "Not on Wi-Fi" : "No Wi-Fi reading")}</div>
+              <div className="d">{tr(v.message || "The system didn't report the Wi-Fi link.")}</div>
             </div>
           </div>
         </div>
@@ -113,44 +113,44 @@ export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
       {l && v && (
         <div className="bloat-result">
           <div className="bloat-verdict">
-            <div className={`bloat-grade g-${sig.tone}`} aria-label={l.rssi_dbm != null ? `${l.rssi_dbm} dBm` : "Signal unknown"}>
+            <div className={`bloat-grade g-${sig.tone}`} aria-label={tr(l.rssi_dbm != null ? `${l.rssi_dbm} dBm` : "Signal unknown")}>
               {l.rssi_dbm ?? "—"}
             </div>
             <div>
               <div className="t">
-                {sig.word}
-                {l.band ? ` on ${l.band} GHz` : ""}
+                {tr(sig.word)}
+                {tr(l.band ? ` on ${l.band} GHz` : "")}
               </div>
               <div className="d">
-                {v.message ||
+                {tr(v.message ||
                   (l.band === "2.4"
                     ? "2.4 GHz reaches far but is crowded and slow; a 5 GHz network on the same router usually lags less."
-                    : "dBm: closer to 0 is stronger. Below −70 dBm games start to lose packets.")}
+                    : "dBm: closer to 0 is stronger. Below −70 dBm games start to lose packets."))}
               </div>
             </div>
           </div>
 
           <div className="bloat-stats">
-            <Stat k="Signal" v={num(l.rssi_dbm)} unit="dBm" s={l.quality_pct != null ? `quality ${l.quality_pct}%` : "—"} />
-            <Stat k="Channel" v={l.channel != null ? String(l.channel) : "—"} unit="" s={[l.band ? `${l.band} GHz` : "", l.width_mhz ? `${l.width_mhz} MHz wide` : ""].filter(Boolean).join(" · ") || "—"} />
-            <Stat k="Link rate" v={num(l.tx_mbps)} unit="Mbit/s" s={l.rx_mbps != null ? `send · ${num(l.rx_mbps)} receive` : "send"} />
+            <Stat k={tr("Signal")} v={num(l.rssi_dbm)} unit="dBm" s={l.quality_pct != null ? `quality ${l.quality_pct}%` : "—"} />
+            <Stat k={tr("Channel")} v={l.channel != null ? String(l.channel) : "—"} unit="" s={[l.band ? `${l.band} GHz` : "", l.width_mhz ? `${l.width_mhz} MHz wide` : ""].filter(Boolean).join(" · ") || "—"} />
+            <Stat k={tr("Link rate")} v={num(l.tx_mbps)} unit="Mbit/s" s={l.rx_mbps != null ? `send · ${num(l.rx_mbps)} receive` : "send"} />
           </div>
 
           <dl className="bloat-facts">
-            <dt>Adapter</dt>
-            <dd>{[l.interface, l.adapter].filter(Boolean).join(" · ") || "—"}</dd>
-            <dt>Standard</dt>
+            <dt>{tr("Adapter")}</dt>
+            <dd>{tr([l.interface, l.adapter].filter(Boolean).join(" · ") || "—")}</dd>
+            <dt>{tr("Standard")}</dt>
             <dd>
-              {[l.standard, l.generation].filter(Boolean).join(" · ") || "—"}
+              {tr([l.standard, l.generation].filter(Boolean).join(" · ") || "—")}
               {l.mlo && ` · multi-link (${l.links?.length ?? 0} links)`}
             </dd>
-            <dt>Frequency</dt>
-            <dd>{frequency(l)}</dd>
-            <dt>Channel load</dt>
+            <dt>{tr("Frequency")}</dt>
+            <dd>{tr(frequency(l))}</dd>
+            <dt>{tr("Channel load")}</dt>
             <dd>
               <SurveyText s={v.survey} />
             </dd>
-            <dt>Scan pause</dt>
+            <dt>{tr("Scan pause")}</dt>
             <dd>
               <TuningText t={v.tuning} enabled={tuningEnabled} />
             </dd>
@@ -158,7 +158,7 @@ export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
           {l.notes && l.notes.length > 0 && (
             <ul className="wifi-notes faint">
               {l.notes.map((n, i) => (
-                <li key={i}>{n}</li>
+                <li key={i}>{tr(n)}</li>
               ))}
             </ul>
           )}
@@ -169,60 +169,60 @@ export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
 }
 
 function SurveyText({ s }: { s: WiFiSurveyView | null }) {
-  if (!s) return <>— (press Check channel: it reads the adapter's last scan, without scanning)</>;
-  if (s.state !== "ok" || !s.result) return <>— ({s.message || "the scan couldn't be read"})</>;
+  if (!s) return <>{tr("— (press Check channel: it reads the adapter's last scan, without scanning)")}</>;
+  if (s.state !== "ok" || !s.result) return <>— ({tr(s.message || "the scan couldn't be read")})</>;
   const r = s.result;
   const neighbors =
     r.same_channel === 0
-      ? "no other network on this channel"
-      : `${r.same_channel} other network${r.same_channel === 1 ? "" : "s"} on this channel` +
+      ? tr("no other network on this channel")
+      : tr("{0} other network{1} on this channel", [r.same_channel, r.same_channel === 1 ? "" : "s"]) +
         (r.loudest_neighbor_dbm != null ? ` (loudest ${r.loudest_neighbor_dbm} dBm)` : "");
   const overlap = r.overlapping > 0 ? `, ${r.overlapping} overlapping` : "";
   return (
     <>
       {r.load ? (
         <>
-          <b>{Math.round(r.load.busy_pct)}% busy</b> by the access point's own count, {r.load.stations} device{r.load.stations === 1 ? "" : "s"} on it ·{" "}
+          <b>{Math.round(r.load.busy_pct)}{tr("% busy")}</b>{tr(" by the access point's own count, ")}{r.load.stations}{tr(" device")}{tr(r.load.stations === 1 ? "" : "s")}{tr(" on it ·")}{tr(" ")}
         </>
       ) : (
-        <>— load ({r.load_note || "not reported"}) · </>
+        <>{tr("— load (")}{tr(r.load_note || "not reported")}) · </>
       )}
-      {neighbors}
-      {overlap}
-      <span className="faint"> · {r.networks} networks heard</span>
+      {tr(neighbors)}
+      {tr(overlap)}
+      <span className="faint"> · {r.networks}{tr(" networks heard")}</span>
     </>
   );
 }
 
 function TuningText({ t, enabled }: { t: WiFiTuning | null; enabled: boolean }) {
-  if (!t) return <>{enabled ? "Background scans pause while a game is boosted over Wi-Fi." : "Off (Settings → Optimization)."}</>;
+  if (!t) return <>{tr(enabled ? "Background scans pause while a game is boosted over Wi-Fi." : "Off (Settings → Optimization).")}</>;
   switch (t.state) {
     case "applying":
-      return <>Pausing background scans…</>;
+      return <>{tr("Pausing background scans…")}</>;
     case "on":
-      return <b>Background scans paused and streaming mode on for this boost.</b>;
+      return <b>{tr("Background scans paused and streaming mode on for this boost.")}</b>;
     case "partial":
       return (
         <>
-          {t.scan_paused ? "Background scans paused" : "Streaming mode on"}; {t.notes?.join(" ") || "the other setting couldn't be applied."}
+          {tr(t.scan_paused ? "Background scans paused" : "Streaming mode on")}; {tr(t.notes?.join(" ") || "the other setting couldn't be applied.")}
         </>
       );
     case "failed":
-      return <>Not paused: {t.message || t.notes?.join(" ") || "the adapter refused."}</>;
+      return <>{tr("Not paused: ")}{tr(t.message || t.notes?.join(" ") || "the adapter refused.")}</>;
     default:
-      return <>Reverted.</>;
+      return <>{tr("Reverted.")}</>;
   }
 }
 
 function Stat({ k, v, unit, s }: { k: string; v: string; unit: string; s: string }) {
   return (
     <div className="stat">
-      <div className="k">{k}</div>
+      <div className="k">{tr(k)}</div>
       <div className="v num">
-        {v}
-        {v !== "—" && unit && <small>{unit}</small>}
+        {tr(v)}
+        {v !== "—" && unit && <small>{tr(unit)}</small>}
       </div>
-      <div className="s">{s}</div>
+      <div className="s">{tr(s)}</div>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 export interface Point {
   t: number; // ms epoch
   before: number | null;
@@ -49,7 +50,7 @@ export function LiveGraph({ points, now }: { points: Point[]; now: number }) {
 
   return (
     <div className="graph">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ height: 150 }} role="img" aria-label="Ping over the last 60 seconds">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ height: 150 }} role="img" aria-label={tr("Ping over the last 60 seconds")}>
         <defs>
           <linearGradient id="afterFill" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor="var(--accent)" stopOpacity="0.28" />

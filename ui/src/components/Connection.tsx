@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Globe, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../api";
@@ -75,7 +76,7 @@ export function Connection() {
           }, wait * 1000 + 500);
         }
       } catch (e) {
-        if (alive.current) setErr(e instanceof Error && e.message ? e.message : "The lookup failed.");
+        if (alive.current) setErr(e instanceof Error && e.message ? e.message : tr("The lookup failed."));
       } finally {
         if (alive.current) setBusy(false);
       }
@@ -96,7 +97,7 @@ export function Connection() {
   const main = loc?.ipv4 ?? loc?.ipv6 ?? null;
   const where = place(main);
   const isp = network(main);
-  const headline = !loc ? (busy ? "Looking up your connection…" : "—") : where || isp ? [where, isp].filter(Boolean).join(" · ") : "—";
+  const headline = !loc ? (busy ? tr("Looking up your connection…") : "—") : where || isp ? [where, isp].filter(Boolean).join(" · ") : "—";
   const reason = err || (loc && loc.state !== "ok" ? loc.message : "") || (main?.partial ? cap(main.partial) + "." : "");
   const again = retrying || (busy && !!loc?.retry_after_s);
 
@@ -106,40 +107,36 @@ export function Connection() {
         <Globe size={18} />
       </span>
       <div className="txt">
-        <div className="t">Your connection</div>
-        <div className="conn-headline">{headline}</div>
+        <div className="t">{tr("Your connection")}</div>
+        <div className="conn-headline">{tr(headline)}</div>
         {/* Always laid out ("—" until known) so the pane doesn't jump when the lookup lands. */}
         <dl className="conn-facts">
-          <Fact label="Public IPv4" value={loc?.ipv4?.ip} />
-          <Fact label="Public IPv6" value={loc?.ipv6?.ip} title={loc && !loc.ipv6 ? loc.ipv6_note : undefined} />
-          <Fact label="Network" value={main?.prefix} />
+          <Fact label={tr("Public IPv4")} value={loc?.ipv4?.ip} />
+          <Fact label={tr("Public IPv6")} value={loc?.ipv6?.ip} title={tr(loc && !loc.ipv6 ? loc.ipv6_note : undefined)} />
+          <Fact label={tr("Network")} value={main?.prefix} />
         </dl>
         {reason && (
           <div className="note-warn">
             <AlertTriangle size={14} />
             <span>
-              {reason}
-              {again && (/[.!?…]$/.test(reason) ? " " : ". ") + "Trying again…"}
+              {tr(reason)}
+              {again && (/[.!?…]$/.test(reason) ? " " : ". ") + tr("Trying again…")}
             </span>
           </div>
         )}
-        <div className="d">
-          Found with a STUN request to Google or Cloudflare, which sees you the way a game server does, and the public RIPEstat
-          registry (RIPE NCC). Only your address is sent to them.
-        </div>
+        <div className="d">{tr("Found with a STUN request to Google or Cloudflare, which sees you the way a game server does, and the public RIPEstat registry (RIPE NCC). Only your address is sent to them.")}</div>
       </div>
-      <button className="btn" onClick={() => load(true)} disabled={busy} title="Look up your connection again">
-        {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />} Refresh
-      </button>
+      <button className="btn" onClick={() => load(true)} disabled={busy} title={tr("Look up your connection again")}>
+        {busy ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}{tr(" Refresh")}</button>
     </div>
   );
 }
 
 function Fact({ label, value, title }: { label: string; value?: string; title?: string }) {
   return (
-    <div title={title}>
-      <dt>{label}</dt>
-      <dd>{value || "—"}</dd>
+    <div title={tr(title)}>
+      <dt>{tr(label)}</dt>
+      <dd>{tr(value || "—")}</dd>
     </div>
   );
 }

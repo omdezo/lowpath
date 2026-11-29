@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, MapPin, Radio } from "lucide-react";
 import { api } from "../api";
@@ -63,19 +64,16 @@ export function CurrentServer({ gameId, gameName }: { gameId: string; gameName: 
   const watchNote = view && view.source !== "boost" && view.watch.state !== "on" && view.watch.state !== "idle" ? view.watch.message : undefined;
 
   return (
-    <section className="card pops cur" aria-label="Current server">
+    <section className="card pops cur" aria-label={tr("Current server")}>
       <div className="pops-head">
         <div className="pops-titles">
-          <span className="section-label">
-            Current server
-            {live && (
-              <span className="cur-badge" aria-label="live">
-                <span className="live-dot" aria-hidden="true" /> Live
-              </span>
+          <span className="section-label">{tr("Current server")}{live && (
+              <span className="cur-badge" aria-label={tr("live")}>
+                <span className="live-dot" aria-hidden="true" />{tr(" Live")}</span>
             )}
-            {view?.state === "last" && <span className="cur-badge cur-badge-last">Last time</span>}
+            {view?.state === "last" && <span className="cur-badge cur-badge-last">{tr("Last time")}</span>}
           </span>
-          <div className="pops-sub">{view?.source ? SOURCE[view.source] : `Which server ${gameName} is on, where it is, and how the direct route to it behaves.`}</div>
+          <div className="pops-sub">{tr(view?.source ? SOURCE[view.source] : `Which server ${gameName} is on, where it is, and how the direct route to it behaves.`)}</div>
         </div>
       </div>
 
@@ -84,19 +82,18 @@ export function CurrentServer({ gameId, gameName }: { gameId: string; gameName: 
           <span className="skeleton" style={{ width: 180 }} />
         </div>
       )}
-      {failed && !view && <div className="pops-msg faint">Can't reach the Lowpath service right now; trying again.</div>}
+      {failed && !view && <div className="pops-msg faint">{tr("Can't reach the Lowpath service right now; trying again.")}</div>}
 
-      {view?.state === "none" && <div className="pops-msg faint">{view.message}</div>}
+      {view?.state === "none" && <div className="pops-msg faint">{tr(view.message)}</div>}
 
       {sv && <ServerDetails sv={sv} you={view?.you?.city} />}
 
       {view && view.others.length > 0 && (
-        <div className="cur-others faint">
-          Also talking to{" "}
+        <div className="cur-others faint">{tr("Also talking to")}{tr(" ")}
           {view.others.map((o, i) => (
             <span key={o.addr}>
               {i > 0 && ", "}
-              <span className="num">{o.addr}</span> {o.proto.toUpperCase()}
+              <span className="num">{o.addr}</span> {tr(o.proto.toUpperCase())}
             </span>
           ))}
         </div>
@@ -104,7 +101,7 @@ export function CurrentServer({ gameId, gameName }: { gameId: string; gameName: 
 
       {watchNote && (
         <div className="cur-note faint" role="note">
-          <Radio size={13} aria-hidden="true" /> {watchNote}
+          <Radio size={13} aria-hidden="true" /> {tr(watchNote)}
         </div>
       )}
     </section>
@@ -124,19 +121,18 @@ function ServerDetails({ sv, you }: { sv: CurrentServerInfo; you?: string }) {
         <div style={{ minWidth: 0 }}>
           <div className="cur-city">
             {place ? (
-              <span className={tooFar ? "cur-struck" : undefined}>{place}</span>
+              <span className={tooFar ? "cur-struck" : undefined}>{tr(place)}</span>
             ) : sv.looking_up ? (
               <span className="faint">
-                <Loader2 size={13} className="spin" /> Looking up…
-              </span>
+                <Loader2 size={13} className="spin" />{tr(" Looking up…")}</span>
             ) : (
-              <span className="faint">Location unknown</span>
+              <span className="faint">{tr("Location unknown")}</span>
             )}
           </div>
           {sv.geo.note && (
             <div className={`cur-geo ${tooFar ? "q-warn" : "faint"}`}>
-              {tooFar && <AlertTriangle size={12} aria-hidden="true" />} {sv.geo.note}
-              {you && sv.geo.distance_km != null ? ` (from ${you})` : ""}
+              {tooFar && <AlertTriangle size={12} aria-hidden="true" />} {tr(sv.geo.note)}
+              {tr(you && sv.geo.distance_km != null ? ` (from ${you})` : "")}
             </div>
           )}
         </div>
@@ -144,31 +140,31 @@ function ServerDetails({ sv, you }: { sv: CurrentServerInfo; you?: string }) {
 
       <dl className="cur-facts">
         <div>
-          <dt>Address</dt>
+          <dt>{tr("Address")}</dt>
           <dd className="num">
             {sv.addr}
-            {sv.proto ? ` · ${sv.proto.toUpperCase()}` : ""}
+            {tr(sv.proto ? ` · ${sv.proto.toUpperCase()}` : "")}
           </dd>
         </div>
         <div>
-          <dt>Network</dt>
-          <dd>{asLine ?? <span className="faint">{sv.looking_up ? "Looking up…" : (sv.network_note ?? "—")}</span>}</dd>
+          <dt>{tr("Network")}</dt>
+          <dd>{asLine ?? <span className="faint">{tr(sv.looking_up ? "Looking up…" : (sv.network_note ?? "—"))}</span>}</dd>
         </div>
         {n?.prefix && (
           <div>
-            <dt>Prefix</dt>
-            <dd className="num">{n.prefix}</dd>
+            <dt>{tr("Prefix")}</dt>
+            <dd className="num">{tr(n.prefix)}</dd>
           </div>
         )}
       </dl>
 
-      <div className="cur-metrics" title={pingKnown ? "Direct ICMP ping from this PC, last 30 s" : sv.ping_note}>
-        <Metric label="Ping" value={pingKnown ? fmtMs(sv.ping_ms) : "—"} unit="ms" q={pingKnown ? pingQ(sv.ping_ms!) : undefined} />
-        <Metric label="Jitter" value={sv.jitter_ms != null ? fmtMs(sv.jitter_ms) : "—"} unit="ms" q={sv.jitter_ms != null && sv.jitter_ms >= 12 ? "warn" : undefined} />
-        <Metric label="Loss" value={sv.loss_pct != null ? pct(sv.loss_pct) : "—"} unit="%" q={sv.loss_pct != null && sv.loss_pct > 0 ? "warn" : undefined} />
+      <div className="cur-metrics" title={tr(pingKnown ? "Direct ICMP ping from this PC, last 30 s" : sv.ping_note)}>
+        <Metric label={tr("Ping")} value={pingKnown ? fmtMs(sv.ping_ms) : "—"} unit="ms" q={pingKnown ? pingQ(sv.ping_ms!) : undefined} />
+        <Metric label={tr("Jitter")} value={sv.jitter_ms != null ? fmtMs(sv.jitter_ms) : "—"} unit="ms" q={sv.jitter_ms != null && sv.jitter_ms >= 12 ? "warn" : undefined} />
+        <Metric label={tr("Loss")} value={sv.loss_pct != null ? pct(sv.loss_pct) : "—"} unit="%" q={sv.loss_pct != null && sv.loss_pct > 0 ? "warn" : undefined} />
       </div>
-      {!pingKnown && sv.ping_note && <div className="cur-geo faint">{sv.ping_note}</div>}
-      {pingKnown && <div className="pops-foot faint">Direct ICMP ping from this PC, last {sv.sent} pings · network from RIPEstat</div>}
+      {!pingKnown && sv.ping_note && <div className="cur-geo faint">{tr(sv.ping_note)}</div>}
+      {pingKnown && <div className="pops-foot faint">{tr("Direct ICMP ping from this PC, last ")}{sv.sent}{tr(" pings · network from RIPEstat")}</div>}
     </div>
   );
 }
@@ -177,10 +173,10 @@ function Metric({ label, value, unit, q }: { label: string; value: string; unit:
   const known = value !== "—";
   return (
     <div className="cur-metric">
-      <div className="k">{label}</div>
+      <div className="k">{tr(label)}</div>
       <div className={`v num ${known ? (q ? `q-${q}` : "") : "faint"}`}>
-        {value}
-        {known && <small>{unit}</small>}
+        {tr(value)}
+        {known && <small>{tr(unit)}</small>}
       </div>
     </div>
   );

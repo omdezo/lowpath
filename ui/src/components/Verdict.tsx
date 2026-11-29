@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleDashed, Download, Stethoscope } from "lucide-react";
 import { api } from "../api";
@@ -32,9 +33,9 @@ function checkTone(c: VerdictCheck): Tone {
 }
 
 function checkLabel(c: VerdictCheck): string {
-  const labels: Record<CheckStatus, string> = { found: "Problem", clear: "OK", unknown: "Not measured" };
-  if (c.rule === "optimal" && c.status === "found") return "Not needed";
-  if (c.rule === "optimal" && c.status === "clear") return "Relay helps";
+  const labels: Record<CheckStatus, string> = { found: tr("Problem"), clear: tr("OK"), unknown: tr("Not measured") };
+  if (c.rule === "optimal" && c.status === "found") return tr("Not needed");
+  if (c.rule === "optimal" && c.status === "clear") return tr("Relay helps");
   return labels[c.status];
 }
 
@@ -79,44 +80,43 @@ export function Verdict({ renderSegments }: { renderSegments?: (s: RouteSegment[
   const tone = v ? verdictTone(v.id, v.confidence) : "none";
 
   return (
-    <section className="bloat verdict" aria-label="Verdict">
+    <section className="bloat verdict" aria-label={tr("Verdict")}>
       <div className="bloat-head">
         <span className="bloat-ico">
           <Stethoscope size={18} />
         </span>
         <div className="txt">
-          <div className="t">Why am I lagging?</div>
-          <div className="d">Lowpath's verdict from the tests below, a running boost and the last route measurement. It updates as tests finish.</div>
+          <div className="t">{tr("Why am I lagging?")}</div>
+          <div className="d">{tr("Lowpath's verdict from the tests below, a running boost and the last route measurement. It updates as tests finish.")}</div>
         </div>
         <a className="btn" href="/api/diag/verdict/report" download="lowpath-diagnosis.txt" aria-disabled={!d}>
-          <Download size={15} /> Export report
-        </a>
+          <Download size={15} />{tr(" Export report")}</a>
       </div>
 
-      {!d && !failed && <div className="bloat-empty muted">Reading the measurements…</div>}
-      {!d && failed && <div className="note-warn bloat-note">— The verdict couldn't be loaded from the Lowpath service; it will try again.</div>}
+      {!d && !failed && <div className="bloat-empty muted">{tr("Reading the measurements…")}</div>}
+      {!d && failed && <div className="note-warn bloat-note">{tr("— The verdict couldn't be loaded from the Lowpath service; it will try again.")}</div>}
       {d && failed && (
-        <div className="note-warn bloat-note">The Lowpath service stopped answering, so this verdict may be out of date; it will try again.</div>
+        <div className="note-warn bloat-note">{tr("The Lowpath service stopped answering, so this verdict may be out of date; it will try again.")}</div>
       )}
 
       {v && d && (
         <>
           <div className={`verdict-main t-${tone}`} role="status" aria-live="polite">
             <div className="verdict-title">
-              <span className="t">{v.title}</span>
-              <span className={`tag verdict-conf c-${v.confidence}`}>{CONFIDENCE[v.confidence]}</span>
-              {v.lowpath_helps && <span className="tag tag-accent">Lowpath can help</span>}
+              <span className="t">{tr(v.title)}</span>
+              <span className={`tag verdict-conf c-${v.confidence}`}>{tr(CONFIDENCE[v.confidence])}</span>
+              {v.lowpath_helps && <span className="tag tag-accent">{tr("Lowpath can help")}</span>}
             </div>
-            <div className="verdict-detail">{v.detail}</div>
+            <div className="verdict-detail">{tr(v.detail)}</div>
             {v.advice && (
               <div className="verdict-advice">
-                <b>What to do:</b> {v.advice}
+                <b>{tr("What to do:")}</b> {tr(v.advice)}
               </div>
             )}
             {v.facts && v.facts.length > 0 && (
-              <ul className="verdict-facts" aria-label="Why">
+              <ul className="verdict-facts" aria-label={tr("Why")}>
                 {v.facts.map((f, i) => (
-                  <li key={i}>{f}</li>
+                  <li key={i}>{tr(f)}</li>
                 ))}
               </ul>
             )}
@@ -124,7 +124,7 @@ export function Verdict({ renderSegments }: { renderSegments?: (s: RouteSegment[
 
           {renderSegments && d.segments && d.segments.length > 0 && renderSegments(d.segments)}
 
-          <ul className="verdict-checks" aria-label="Checks">
+          <ul className="verdict-checks" aria-label={tr("Checks")}>
             {(d.checks ?? []).map((c) => (
               <CheckRow key={c.rule} c={c} showFacts={details && c.rule !== winner} />
             ))}
@@ -132,7 +132,7 @@ export function Verdict({ renderSegments }: { renderSegments?: (s: RouteSegment[
 
           {(d.checks ?? []).some((c) => c.rule !== winner && c.facts && c.facts.length > 0) && (
             <button className="btn btn-ghost verdict-more" onClick={() => setDetails(!details)} aria-expanded={details}>
-              {details ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {details ? "Hide the measurements" : "Show the measurements behind each check"}
+              {details ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {tr(details ? "Hide the measurements" : "Show the measurements behind each check")}
             </button>
           )}
         </>
@@ -149,14 +149,14 @@ function CheckRow({ c, showFacts }: { c: VerdictCheck; showFacts: boolean }) {
       <Icon size={16} className="ico" aria-hidden />
       <div className="body">
         <div className="head">
-          <span className="name">{c.name}</span>
-          <span className="state">{checkLabel(c)}</span>
+          <span className="name">{tr(c.name)}</span>
+          <span className="state">{tr(checkLabel(c))}</span>
         </div>
-        <div className="sum">{c.summary}</div>
+        <div className="sum">{tr(c.summary)}</div>
         {showFacts && c.facts && c.facts.length > 0 && (
           <ul className="facts">
             {c.facts.map((f, i) => (
-              <li key={i}>{f}</li>
+              <li key={i}>{tr(f)}</li>
             ))}
           </ul>
         )}

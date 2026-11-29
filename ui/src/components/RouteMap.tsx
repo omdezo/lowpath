@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import type { ReactNode } from "react";
 import { Gamepad2, Monitor, Server } from "lucide-react";
 
@@ -27,11 +28,11 @@ const msText = (v: number | null) => (v == null ? "? ms" : `${Math.max(0, Math.r
 // (the dip underneath). Dots move along whichever one carries the game.
 export function RouteMap({ on, flowing, relayLabel, serverLabel, toRelay, relayToServer, direct }: Props) {
   const label = on
-    ? `Game traffic goes you → ${relayLabel} (${msText(toRelay)}) → ${serverLabel} (${msText(relayToServer)}). Direct route: ${msText(direct)}.`
-    : `Game traffic takes your normal route (${msText(direct)}). Lowpath route via ${relayLabel}: ${msText(toRelay)} + ${msText(relayToServer)}.`;
+    ? tr("Game traffic goes you → {0} ({1}) → {2} ({3}). Direct route: {4}.", [relayLabel, msText(toRelay), serverLabel, msText(relayToServer), msText(direct)])
+    : tr("Game traffic takes your normal route ({0}). Lowpath route via {1}: {2} + {3}.", [msText(direct), relayLabel, msText(toRelay), msText(relayToServer)]);
   return (
     <div className={`routemap ${on ? "on" : ""}`}>
-      <svg viewBox="0 0 800 124" role="img" aria-label={label}>
+      <svg viewBox="0 0 800 124" role="img" aria-label={tr(label)}>
         <path d={DIRECT} className="rm-direct" />
         <path d={LOWPATH} className="rm-lowpath" />
 
@@ -60,16 +61,15 @@ export function RouteMap({ on, flowing, relayLabel, serverLabel, toRelay, relayT
         )}
 
         <text x={(YOU + RELAY) / 2} y={Y - 9} className="rm-leg">
-          {msText(toRelay)}
+          {tr(msText(toRelay))}
         </text>
         <text x={(RELAY + SRV) / 2} y={Y - 9} className="rm-leg">
-          {msText(relayToServer)}
+          {tr(msText(relayToServer))}
         </text>
-        <text x={RELAY} y={Y + 50} className="rm-direct-label">
-          Normal route · {msText(direct)}
+        <text x={RELAY} y={Y + 50} className="rm-direct-label">{tr("Normal route · ")}{tr(msText(direct))}
         </text>
 
-        <Node x={YOU} name="You" icon={<Monitor x={-9} y={-9} width={18} height={18} />} />
+        <Node x={YOU} name={tr("You")} icon={<Monitor x={-9} y={-9} width={18} height={18} />} />
         <Node x={RELAY} name={relayLabel} icon={<Server x={-9} y={-9} width={18} height={18} />} accent />
         <Node x={SRV} name={serverLabel} icon={<Gamepad2 x={-9} y={-9} width={18} height={18} />} />
       </svg>
@@ -83,7 +83,7 @@ function Node({ x, name, icon, accent }: { x: number; name: string; icon: ReactN
       <circle r="20" className={`rm-node ${accent ? "rm-node-relay" : ""}`} />
       <g className="rm-icon">{icon}</g>
       <text y={-30} className="rm-name">
-        {name.length > 24 ? name.slice(0, 23) + "…" : name}
+        {tr(name.length > 24 ? name.slice(0, 23) + "…" : name)}
       </text>
     </g>
   );

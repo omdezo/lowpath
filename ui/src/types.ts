@@ -24,6 +24,8 @@ export interface Game {
   routable: boolean;
   custom?: boolean;
   processes?: string[] | null;
+  aliases?: string[];
+  transport?: "tcp";
   steam_app?: number; // Steam app id: the service has library artwork for it
   // Where the game's server list comes from before it connects:
   // "sdr" = Valve's Steam Datagram Relay POPs.

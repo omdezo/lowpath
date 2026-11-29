@@ -1,3 +1,4 @@
+import { t as tr } from "../i18n";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Status } from "../types";
 import { initials } from "../util";
@@ -16,7 +17,7 @@ export function Logo({ size = 28 }: { size?: number }) {
 export function GameTile({ name, color, size = 34 }: { name: string; color: string; size?: number }) {
   return (
     <span className="tile" style={{ width: size, height: size, background: color, fontSize: size * 0.38, borderRadius: size * 0.27 }} aria-hidden="true">
-      {initials(name)}
+      {tr(initials(name))}
     </span>
   );
 }
@@ -33,7 +34,7 @@ export function StatusPill({ status }: { status: Status | "error" }) {
   return (
     <span className={`pill pill-${status}`} role="status">
       <span className="dot" />
-      {statusText[status]}
+      {tr(statusText[status])}
     </span>
   );
 }
@@ -41,7 +42,7 @@ export function StatusPill({ status }: { status: Status | "error" }) {
 export function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
   return (
     <span className="switch">
-      <input type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" role="switch" aria-label={tr(label)} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span />
     </span>
   );
@@ -90,7 +91,7 @@ export function Modal({ title, onClose, className, children }: { title: string; 
 
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div ref={ref} className={`modal ${className ?? ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={onKeyDown}>
+      <div ref={ref} className={`modal ${className ?? ""}`} role="dialog" aria-modal="true" aria-label={tr(title)} tabIndex={-1} onKeyDown={onKeyDown}>
         {children}
       </div>
     </div>

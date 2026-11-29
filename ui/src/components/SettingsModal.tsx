@@ -1,3 +1,4 @@
+import { t as tr, useLanguage, setLanguage, type Language } from "../i18n";
 import { useState, type ReactNode } from "react";
 import { Activity, AlertTriangle, Check, Cpu, Download, Gauge, Network, Server, SlidersHorizontal, Wifi, Wrench, X } from "lucide-react";
 import { api } from "../api";
@@ -27,6 +28,7 @@ interface Props {
 }
 
 export function SettingsModal(props: Props) {
+  const language = useLanguage();
   const { initialTab, settings, relays, platform, version, demo, onChange, onRelaysChanged, onRemap, onClose, onError } = props;
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? "network");
   const [saved, setSaved] = useState(false);
@@ -44,26 +46,25 @@ export function SettingsModal(props: Props) {
   };
 
   const tabs: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-    { id: "general", label: "General", icon: <SlidersHorizontal size={16} /> },
-    { id: "network", label: "Network", icon: <Network size={16} /> },
-    { id: "relays", label: "Relays", icon: <Server size={16} /> },
-    { id: "diagnostics", label: "Diagnostics", icon: <Activity size={16} /> },
-    { id: "optimization", label: "Optimization", icon: <Gauge size={16} /> },
-    { id: "advanced", label: "Advanced", icon: <Wrench size={16} /> },
+    { id: "general", label: tr("General"), icon: <SlidersHorizontal size={16} /> },
+    { id: "network", label: tr("Network"), icon: <Network size={16} /> },
+    { id: "relays", label: tr("Relays"), icon: <Server size={16} /> },
+    { id: "diagnostics", label: tr("Diagnostics"), icon: <Activity size={16} /> },
+    { id: "optimization", label: tr("Optimization"), icon: <Gauge size={16} /> },
+    { id: "advanced", label: tr("Advanced"), icon: <Wrench size={16} /> },
   ];
 
   const captureMode: CaptureMode = settings.capture_mode ?? "proxy";
 
   return (
-    <Modal title="Settings" onClose={onClose} className="settings">
+    <Modal title={tr("Settings")} onClose={onClose} className="settings">
       <div className="modal-head">
-        <h2>Settings</h2>
+        <h2>{tr("Settings")}</h2>
         {saved && (
           <span className="saved" style={{ marginLeft: 12 }}>
-            <Check size={13} /> Saved
-          </span>
+            <Check size={13} />{tr(" Saved")}</span>
         )}
-        <button className="btn btn-ghost icon-btn close" onClick={onClose} aria-label="Close settings">
+        <button className="btn btn-ghost icon-btn close" onClick={onClose} aria-label={tr("Close settings")}>
           <X size={18} />
         </button>
       </div>
@@ -72,49 +73,48 @@ export function SettingsModal(props: Props) {
           {tabs.map((t) => (
             <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
               {t.icon}
-              {t.label}
+              {tr(t.label)}
             </button>
           ))}
         </nav>
-        <div className="settings-pane" role="tabpanel" key={tab} aria-label={tabs.find((t) => t.id === tab)?.label}>
+        <div className="settings-pane" role="tabpanel" key={tab} aria-label={tr(tabs.find((t) => t.id === tab)?.label)}>
           {tab === "general" && (
             <>
-              <h3>General</h3>
-              <Row t="Theme" d="Dark is the default.">
+              <h3>{tr("General")}</h3>
+              <Row t={tr("Theme")} d={tr("Dark is the default.")}>
                 <div className="segmented">
                   {(["dark", "light"] as const).map((th) => (
                     <button key={th} role="radio" aria-checked={settings.theme === th} onClick={() => set({ theme: th })}>
-                      {cap(th)}
+                      {tr(cap(th))}
                     </button>
                   ))}
                 </div>
               </Row>
-              <Row t="Launch on Windows start" d="Start Lowpath when you sign in." soon>
-                <Toggle label="Launch on start" checked={false} disabled onChange={() => {}} />
+              <Row t={tr("Launch on Windows start")} d={tr("Start Lowpath when you sign in.")} soon>
+                <Toggle label={tr("Launch on start")} checked={false} disabled onChange={() => {}} />
               </Row>
-              <Row t="Minimize to tray" d="Keep Lowpath running in the system tray when the window closes." soon>
-                <Toggle label="Minimize to tray" checked={false} disabled onChange={() => {}} />
+              <Row t={tr("Minimize to tray")} d={tr("Keep Lowpath running in the system tray when the window closes.")} soon>
+                <Toggle label={tr("Minimize to tray")} checked={false} disabled onChange={() => {}} />
               </Row>
-              <Row t="Language" d="English only for now." soon>
-                <span className="chip">English</span>
+              <Row t={tr("Language")} d={tr("Display language. Changes apply immediately.")}>
+                <select className="select language-select" aria-label={tr("Language")} value={language} onChange={e => setLanguage(e.target.value as Language)}>
+                  <option value="zh-CN" lang="zh-CN">简体中文</option>
+                  <option value="en" lang="en">English</option>
+                </select>
               </Row>
             </>
           )}
 
           {tab === "network" && (
             <>
-              <h3>Network</h3>
+              <h3>{tr("Network")}</h3>
               <Connection />
               {!demo && <OtherSoftware />}
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 10, marginBottom: 6 }}>
-                Changes take effect the next time you press Apply Routes.
-              </div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 10, marginBottom: 6 }}>{tr("Changes take effect the next time you press Apply Routes.")}</div>
               <div className="setting" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
                 <div className="txt">
-                  <div className="t" id="capture-mode-label">
-                    Capture mode
-                  </div>
-                  <div className="d">How the game's packets reach Lowpath.{demo ? " The demo's simulated game client always uses proxy mode." : ""}</div>
+                  <div className="t" id="capture-mode-label">{tr("Capture mode")}</div>
+                  <div className="d">{tr("How the game's packets reach Lowpath.")}{tr(demo ? " The demo's simulated game client always uses proxy mode." : "")}</div>
                 </div>
                 <div className="choices" role="radiogroup" aria-labelledby="capture-mode-label">
                   {CAPTURE_MODES.map((m) => (
@@ -122,10 +122,10 @@ export function SettingsModal(props: Props) {
                       <span className="radio" />
                       <span>
                         <span className="t">
-                          {m.title}
-                          {m.id === "route" && <span className="tag tag-accent">Recommended</span>}
+                          {tr(m.title)}
+                          {m.id === "route" && <span className="tag tag-accent">{tr("Recommended")}</span>}
                         </span>
-                        <span className="d">{m.desc(platform?.os)}</span>
+                        <span className="d">{tr(m.desc(platform?.os))}</span>
                       </span>
                     </button>
                   ))}
@@ -133,31 +133,31 @@ export function SettingsModal(props: Props) {
                 {captureMode === "route" && platform && !platform.capture.available && !demo && (
                   <div className="note-warn">
                     <AlertTriangle size={14} />
-                    <span>Route mode can't start right now: {platform.capture.reason || "the capture driver is unavailable"}.</span>
+                    <span>{tr("Route mode can't start right now: ")}{tr(platform.capture.reason || "the capture driver is unavailable")}.</span>
                   </div>
                 )}
               </div>
               <ServiceRow platform={platform} demo={demo} />
-              <Row t="Packet duplication" d="How many routes carry every packet. More copies = smoother, but uses more upload bandwidth. Auto picks 2–4 from measured loss.">
+              <Row t={tr("Packet duplication")} d={tr("How many routes carry every packet. More copies = smoother, but uses more upload bandwidth. Auto picks 2–4 from measured loss.")}>
                 <div className="segmented">
                   {([0, 1, 2, 4] as const).map((v) => (
                     <button key={v} role="radio" aria-checked={settings.dup_level === v} onClick={() => set({ dup_level: v })}>
-                      {{ 0: "Auto", 1: "Off", 2: "Balanced", 4: "Max" }[v]}
+                      {tr({ 0: "Auto", 1: "Off", 2: "Balanced", 4: "Max" }[v])}
                     </button>
                   ))}
                 </div>
               </Row>
-              <Row t="Auto-switch routes" d="Replace a route that degrades with a clearly better one, mid-session.">
-                <Toggle label="Auto-switch routes" checked={settings.auto_switch} onChange={(v) => set({ auto_switch: v })} />
+              <Row t={tr("Auto-switch routes")} d={tr("Replace a route that degrades with a clearly better one, mid-session.")}>
+                <Toggle label={tr("Auto-switch routes")} checked={settings.auto_switch} onChange={(v) => set({ auto_switch: v })} />
               </Row>
-              <Row t="Kill switch" d="If every route goes down, block game traffic instead of falling back to your normal connection.">
-                <Toggle label="Kill switch" checked={settings.kill_switch} onChange={(v) => set({ kill_switch: v })} />
+              <Row t={tr("Kill switch")} d={tr("If every route goes down, block game traffic instead of falling back to your normal connection.")}>
+                <Toggle label={tr("Kill switch")} checked={settings.kill_switch} onChange={(v) => set({ kill_switch: v })} />
               </Row>
-              <Row t="Analyze when a game is selected" d="Probe all routes as soon as you pick a game.">
-                <Toggle label="Auto analyze" checked={settings.auto_analyze} onChange={(v) => set({ auto_analyze: v })} />
+              <Row t={tr("Analyze when a game is selected")} d={tr("Probe all routes as soon as you pick a game.")}>
+                <Toggle label={tr("Auto analyze")} checked={settings.auto_analyze} onChange={(v) => set({ auto_analyze: v })} />
               </Row>
-              <Row t="Stop when the game closes" d="Tear routes down automatically once the game's process exits.">
-                <Toggle label="Stop on game exit" checked={settings.stop_on_game_exit} onChange={(v) => set({ stop_on_game_exit: v })} />
+              <Row t={tr("Stop when the game closes")} d={tr("Tear routes down automatically once the game's process exits.")}>
+                <Toggle label={tr("Stop on game exit")} checked={settings.stop_on_game_exit} onChange={(v) => set({ stop_on_game_exit: v })} />
               </Row>
             </>
           )}
@@ -168,40 +168,37 @@ export function SettingsModal(props: Props) {
 
           {tab === "optimization" && (
             <>
-              <h3>Optimization</h3>
+              <h3>{tr("Optimization")}</h3>
               <Row
-                t="Pause Wi-Fi scans while boosting"
-                d="Wi-Fi adapters leave the channel every so often to look for other networks, which shows up as regular lag spikes. While a game is boosted over Wi-Fi, Lowpath pauses those scans and turns on the adapter's streaming mode; both go back to normal when the boost ends, the Wi-Fi reconnects or Lowpath closes."
+                t={tr("Pause Wi-Fi scans while boosting")}
+                d={tr("Wi-Fi adapters leave the channel every so often to look for other networks, which shows up as regular lag spikes. While a game is boosted over Wi-Fi, Lowpath pauses those scans and turns on the adapter's streaming mode; both go back to normal when the boost ends, the Wi-Fi reconnects or Lowpath closes.")}
                 icon={<Wifi size={18} />}
               >
-                <Toggle label="Pause Wi-Fi scans while boosting" checked={settings.wifi_tuning ?? true} onChange={(v) => set({ wifi_tuning: v })} />
+                <Toggle label={tr("Pause Wi-Fi scans while boosting")} checked={settings.wifi_tuning ?? true} onChange={(v) => set({ wifi_tuning: v })} />
               </Row>
-              <Row t="Traffic Shaper" d="Prioritize game packets over downloads and streams on this PC." soon icon={<Gauge size={18} />}>
-                <Toggle label="Traffic Shaper" checked={false} disabled onChange={() => {}} />
+              <Row t={tr("Traffic Shaper")} d={tr("Prioritize game packets over downloads and streams on this PC.")} soon icon={<Gauge size={18} />}>
+                <Toggle label={tr("Traffic Shaper")} checked={false} disabled onChange={() => {}} />
               </Row>
-              <Row t="FPS Boost" d="Reversible OS tweaks: game priority, power plan, Game Mode." soon icon={<Cpu size={18} />}>
-                <Toggle label="FPS Boost" checked={false} disabled onChange={() => {}} />
+              <Row t={tr("FPS Boost")} d={tr("Reversible OS tweaks: game priority, power plan, Game Mode.")} soon icon={<Cpu size={18} />}>
+                <Toggle label={tr("FPS Boost")} checked={false} disabled onChange={() => {}} />
               </Row>
-              <Row t="Multi-Internet" d="Send the game stream over two connections at once (e.g. Ethernet + 4G)." soon icon={<Network size={18} />}>
-                <Toggle label="Multi-Internet" checked={false} disabled onChange={() => {}} />
+              <Row t={tr("Multi-Internet")} d={tr("Send the game stream over two connections at once (e.g. Ethernet + 4G).")} soon icon={<Network size={18} />}>
+                <Toggle label={tr("Multi-Internet")} checked={false} disabled onChange={() => {}} />
               </Row>
             </>
           )}
 
           {tab === "advanced" && (
             <>
-              <h3>Advanced</h3>
-              <Row t="Diagnostics report" d="Settings, last analysis and live engine stats as JSON. Relay keys are left out.">
+              <h3>{tr("Advanced")}</h3>
+              <Row t={tr("Diagnostics report")} d={tr("Settings, last analysis and live engine stats as JSON. Relay keys are left out.")}>
                 <a className="btn" href="/api/diagnostics" download="lowpath-report.json">
-                  <Download size={15} /> Export
-                </a>
+                  <Download size={15} />{tr(" Export")}</a>
               </Row>
-              <Row t="Re-map routes" d="Run the startup latency sweep to every relay again.">
-                <button className="btn" onClick={onRemap}>
-                  Re-map
-                </button>
+              <Row t={tr("Re-map routes")} d={tr("Run the startup latency sweep to every relay again.")}>
+                <button className="btn" onClick={onRemap}>{tr("Re-map")}</button>
               </Row>
-              <Row t="About" d={`Lowpath v${version} · ${demo ? "simulated demo network" : "configured relays"}`}>
+              <Row t={tr("About")} d={tr(`Lowpath v${version} · ${demo ? "simulated demo network" : "configured relays"}`)}>
                 <span />
               </Row>
             </>
@@ -218,13 +215,13 @@ const CAPTURE_MODES: { id: CaptureMode; title: string; desc: (os?: string) => st
     id: "route",
     title: "Route mode",
     desc: (os) =>
-      "Captures the game's traffic automatically, with nothing to change in the game. " +
-      (os === "linux" ? "Needs root rights or the CAP_NET_ADMIN and CAP_NET_RAW capabilities." : "Needs administrator rights."),
+      tr("Captures the game's traffic automatically, with nothing to change in the game. ") +
+      (os === "linux" ? tr("Needs root rights or the CAP_NET_ADMIN and CAP_NET_RAW capabilities.") : tr("Needs administrator rights.")),
   },
   {
     id: "proxy",
     title: "Proxy mode",
-    desc: () => "Point the game at a local Lowpath port. Only works for games that let you type a server address.",
+    desc: () => tr("Point the game at a local Lowpath port. Only works for games that let you type a server address."),
   },
 ];
 
@@ -234,10 +231,10 @@ function Row({ t, d, soon, icon, children }: { t: string; d: string; soon?: bool
       {icon && <span className="muted">{icon}</span>}
       <div className="txt">
         <div className="t">
-          {t}
-          {soon && <span className="soon">Coming soon</span>}
+          {tr(t)}
+          {soon && <span className="soon">{tr("Coming soon")}</span>}
         </div>
-        <div className="d">{d}</div>
+        <div className="d">{tr(d)}</div>
       </div>
       {children}
     </div>

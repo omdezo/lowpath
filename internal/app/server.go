@@ -547,13 +547,14 @@ func (s *Server) gameViews(games ...Game) []gameView {
 		games = s.allGames()
 	}
 	fav := s.store.Favorites()
-	// Every relay can carry every game, so one relay makes them all routable.
+	// Every relay can carry the UDP profiles. TCP-only profiles remain
+	// available for detection and diagnostics until TCP routing exists.
 	routable := len(s.net.Paths("")) > 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]gameView, 0, len(games))
 	for _, g := range games {
-		out = append(out, gameView{Game: g, Favorite: slices.Contains(fav, g.ID), Installed: s.installed[g.ID], Running: s.running[g.ID], Routable: routable})
+		out = append(out, gameView{Game: g, Favorite: slices.Contains(fav, g.ID), Installed: s.installed[g.ID], Running: s.running[g.ID], Routable: routable && (s.net.Demo() || g.Transport != "tcp")})
 	}
 	return out
 }
