@@ -190,8 +190,12 @@ to sign in with. The WebKit helpers get it in their environment, which
 only the same user can read. A browser only takes the address it opens on
 its command line, so the Chromium kind opens a launch page instead
 (`writeLaunchPage`): a new file (`O_EXCL`, which never follows a symlink or
-opens a file put there first), mode 0600, in the run's profile folder,
-which is made or checked to be this user's, not a symlink, and mode 0700.
+opens a file put there first), mode 0600, in the run's profile folder. The
+folder is opened once (`os.OpenRoot`); the opened folder is checked to be
+this user's and mode 0700, and the page is created through it, so swapping
+the path in between changes nothing. When no page can be written safely
+(the folder belongs to someone else, say under the temporary-folder
+fallback), a warning is logged and the next kind is tried.
 Its script replaces it with the launch link, so the token sits only in the
 page and in a throwaway profile nobody else can open. The page is removed
 after a minute and with the profile when the window closes; the token

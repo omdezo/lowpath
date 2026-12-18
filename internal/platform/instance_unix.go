@@ -181,3 +181,25 @@ func privateDir(dir string) error {
 	}
 	return nil
 }
+
+// privateRoot checks root, the folder opened at dir, the way privateDir
+// checks a path, but on what was opened: a path swapped since can't make
+// it pass. A folder open to others is closed (through root as well).
+func privateRoot(root *os.Root, dir string) error {
+	fi, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	switch {
+	case !fi.IsDir():
+		return fmt.Errorf("platform: %s isn't a folder", dir)
+	case !ok || int(st.Uid) != os.Getuid():
+		return fmt.Errorf("platform: %s belongs to another user", dir)
+	case fi.Mode().Perm()&0o077 != 0:
+		if err := root.Chmod(".", 0o700); err != nil {
+			return fmt.Errorf("platform: %s is open to other users: %w", dir, err)
+		}
+	}
+	return nil
+}

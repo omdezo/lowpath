@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -70,6 +71,9 @@ func (w *AppWindows) RunWindow(ctx context.Context, url string) error {
 		k := &w.kinds[i]
 		c, err := k.command(url)
 		if err != nil {
+			if errors.Is(err, errNoLaunchPage) {
+				w.log.Warn("the window can't be opened safely; trying the next kind", "kind", k.name, "err", err)
+			}
 			tried = append(tried, k.name+": "+err.Error())
 			continue
 		}
@@ -328,9 +332,9 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 			}
 			page, err := writeLaunchPage(app.profile, url)
 			if err != nil {
-				return command{}, fmt.Errorf("launch page: %w", err)
+				return command{}, fmt.Errorf("%w: %w", errNoLaunchPage, err)
 			}
-			time.AfterFunc(launchPageLife, func() { os.Remove(page) })
+			expireLaunchPage(launchPageLife, func() { os.Remove(page) })
 			return app.command(fileURL(page)), nil
 		},
 		cleanup: func() {
@@ -342,28 +346,58 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 	}
 }
 
+// errNoLaunchPage is a Chromium window that can't open because its launch
+// page can't be written safely (say, its folder belongs to someone else).
+var errNoLaunchPage = errors.New("no launch page")
+
 // launchPageLife is how long a launch page stays for the browser to load
 // it; the window's profile, pages and all, goes when the window closes.
-var launchPageLife = time.Minute
+const launchPageLife = time.Minute
+
+// expireLaunchPage runs remove after d; tests replace it to remove pages
+// when they choose.
+var expireLaunchPage = func(d time.Duration, remove func()) { time.AfterFunc(d, remove) }
+
+// launchPageName is a new launch page's file name; tests replace it.
+var launchPageName = func() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return "launch-" + hex.EncodeToString(b[:]) + ".html"
+}
 
 // writeLaunchPage writes a page into dir that sends the browser on to url,
-// the one-time launch link, and returns its path. dir is made (or checked
-// to be) a folder of this user's that nobody else can open, and the page
-// is a new file only this user can read: O_EXCL never follows a symlink or
-// opens a file someone put there first. The page replaces itself in the
-// history, so going back doesn't land on it.
+// the one-time launch link, and returns its path. The folder is opened
+// once, and what was opened is checked (privateRoot: a folder of this
+// user's that nobody else can open) and written in, so swapping the path
+// in between changes nothing. The page is a new file only this user can
+// read: O_EXCL never follows a symlink or opens a file someone put there
+// first. The page replaces itself in the history, so going back doesn't
+// land on it.
 func writeLaunchPage(dir, url string) (string, error) {
-	if err := privateDir(dir); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// A quick refusal of a symlinked folder; the check that counts is the
+	// one on the opened folder below.
+	if fi, err := os.Lstat(dir); err != nil {
+		return "", err
+	} else if !fi.IsDir() {
+		return "", fmt.Errorf("%s isn't a folder", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := privateRoot(root, dir); err != nil {
 		return "", err
 	}
 	target, err := json.Marshal(url) // escapes <, > and &: safe in a script
 	if err != nil {
 		return "", err
 	}
-	var name [16]byte
-	rand.Read(name[:])
-	path := filepath.Join(dir, "launch-"+hex.EncodeToString(name[:])+".html")
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	name := launchPageName()
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
@@ -372,10 +406,10 @@ func writeLaunchPage(dir, url string) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(path)
+		root.Remove(name)
 		return "", err
 	}
-	return path, nil
+	return filepath.Join(dir, name), nil
 }
 
 // fileURL is the file: URL of the absolute path p.

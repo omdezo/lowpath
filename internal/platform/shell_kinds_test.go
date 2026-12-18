@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"log/slog"
 	neturl "net/url"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -280,9 +282,19 @@ func TestMacKinds(t *testing.T) {
 // goes once it has had time to load, and the profile when the window
 // closes.
 func TestChromiumWindowKeepsLaunchLinkOffCommandLine(t *testing.T) {
-	life := launchPageLife
-	defer func() { launchPageLife = life }()
-	launchPageLife = 300 * time.Millisecond
+	// The pages' timers, run when the test says rather than after a minute.
+	var mu sync.Mutex
+	var expiries []func()
+	expire := expireLaunchPage
+	defer func() { expireLaunchPage = expire }()
+	expireLaunchPage = func(d time.Duration, remove func()) {
+		if d != launchPageLife {
+			t.Errorf("launch page removed after %v, want %v", d, launchPageLife)
+		}
+		mu.Lock()
+		expiries = append(expiries, remove)
+		mu.Unlock()
+	}
 	for _, os_ := range []string{"linux", "darwin"} {
 		t.Run(os_, func(t *testing.T) {
 			dir := t.TempDir()
@@ -298,21 +310,36 @@ func TestChromiumWindowKeepsLaunchLinkOffCommandLine(t *testing.T) {
 			w.grace = 50 * time.Millisecond
 			first := "http://127.0.0.1:7878/api/session?t=" + strings.Repeat("a", 64)
 			done := runAsync(w, context.Background(), first)
-			ps := waitStarted(t, x, 1)
-			time.Sleep(100 * time.Millisecond) // open
+			waitStarted(t, x, 1)
+			// A second start, once the window counts as open.
 			second := "http://127.0.0.1:7878/api/session?t=" + strings.Repeat("b", 64)
-			if err := w.ShowWindow(second); err != nil {
-				t.Fatal(err)
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				err := w.ShowWindow(second)
+				if err == nil {
+					break
+				}
+				if !errors.Is(err, ErrNoWindow) || time.Now().After(deadline) {
+					t.Fatal(err)
+				}
 			}
-			ps = waitStarted(t, x, 2)
+			ps := waitStarted(t, x, 2)
 			profile := argValue(ps[0].cmd, "--user-data-dir=")
 			pages := []string{checkLaunchPage(t, ps[0].cmd, profile, first), checkLaunchPage(t, ps[1].cmd, profile, second)}
 			ps[1].exit(nil) // the browser hands the window to its running process
 
-			time.Sleep(launchPageLife + 200*time.Millisecond)
+			mu.Lock()
+			due := expiries
+			expiries = nil
+			mu.Unlock()
+			if len(due) != len(pages) {
+				t.Fatalf("%d launch pages set to expire, want %d", len(due), len(pages))
+			}
+			for _, remove := range due {
+				remove()
+			}
 			for _, p := range pages {
 				if _, err := os.Stat(p); !os.IsNotExist(err) {
-					t.Errorf("launch page %s still there after %v", p, launchPageLife)
+					t.Errorf("launch page %s still there after it expired", p)
 				}
 			}
 			ps[0].exit(nil) // the user closes the window
@@ -355,16 +382,70 @@ func TestLaunchPageRefusesLinks(t *testing.T) {
 	if fi, _ := os.Stat(open); fi.Mode().Perm() != 0o700 {
 		t.Errorf("folder mode %v, want 0700", fi.Mode().Perm())
 	}
-	// O_EXCL: a file (or a symlink) already at the page's name is never
-	// opened, so a planted link can't send the page elsewhere.
+	// O_EXCL: a file or a symlink already at the page's name is never
+	// opened, so a link planted there can't send the page elsewhere.
 	os.Remove(page)
+	name := launchPageName
+	defer func() { launchPageName = name }()
+	launchPageName = func() string { return filepath.Base(page) }
 	target := filepath.Join(elsewhere, "stolen")
-	os.Symlink(target, page)
-	if _, err := os.OpenFile(page, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-		t.Error("O_EXCL opened a planted symlink")
+	if err := os.Symlink(target, page); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeLaunchPage(open, "http://127.0.0.1:1/api/session?t=x"); err == nil {
+		t.Error("launch page written over a planted symlink")
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Error("wrote through a planted symlink")
+	}
+	os.Remove(page)
+	os.WriteFile(page, []byte("planted"), 0o644)
+	if _, err := writeLaunchPage(open, "http://127.0.0.1:1/api/session?t=x"); err == nil {
+		t.Error("launch page written into a planted file")
+	}
+	if b, _ := os.ReadFile(page); string(b) != "planted" {
+		t.Errorf("planted file now holds %q", b)
+	}
+}
+
+// A folder someone else owns (another user who made it first under a
+// shared parent) gets no page. Only root can give a folder away, so this
+// runs as root only.
+func TestLaunchPageRefusesOthersFolder(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() != 0 {
+		t.Skip("needs root to make a folder of another user")
+	}
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	os.Mkdir(theirs, 0o700)
+	if err := os.Chown(theirs, 54321, 54321); err != nil {
+		t.Skip(err)
+	}
+	if _, err := writeLaunchPage(theirs, "http://127.0.0.1:1/api/session?t=x"); err == nil || !strings.Contains(err.Error(), "another user") {
+		t.Errorf("writeLaunchPage into another user's folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(theirs); len(entries) != 0 {
+		t.Errorf("wrote %v into another user's folder", entries)
+	}
+}
+
+// A Chromium window whose launch page can't be written safely doesn't open:
+// RunWindow says why, logs a warning, and starts no browser.
+func TestChromiumWindowWithoutLaunchPage(t *testing.T) {
+	dir := t.TempDir()
+	// The profile's folder is a file: no page can go in it.
+	os.WriteFile(filepath.Join(dir, "chromium"), nil, 0o600)
+	var log strings.Builder
+	x := newFakeExec("chromium")
+	w := newXDGDesktop(DesktopConfig{ProfileDir: dir, Log: slog.New(slog.NewTextHandler(&log, nil))}, x, env(map[string]string{"DISPLAY": ":0"}), homeAt(dir))
+	err := w.RunWindow(context.Background(), "http://127.0.0.1:7878/api/session?t=x")
+	if !errors.Is(err, ErrNoWindow) || !strings.Contains(err.Error(), "no launch page") {
+		t.Errorf("RunWindow = %v, want ErrNoWindow saying there's no launch page", err)
+	}
+	if len(x.procs()) != 0 {
+		t.Errorf("started %v", x.procs()[0].cmd)
+	}
+	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "kind=chromium") {
+		t.Errorf("no warning logged: %s", log.String())
 	}
 }
 
