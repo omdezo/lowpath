@@ -14,7 +14,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   Settings → Diagnostics with that server picked and the keyboard on
   *Start trace*; the trace still starts only when pressed. A POP is named
   by game and id, and Lowpath looks its address up in the server list it
-  already holds (#140).
+  already holds (an IPv6 relay when the POP has no IPv4 one); the current
+  server is named by the address the card shows, traced only when Lowpath
+  itself knows it as that game's server (#140).
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and

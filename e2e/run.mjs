@@ -532,6 +532,14 @@ async function main() {
           picked.startsWith("pop:cs2:") && focused === "Start trace" && !traceSt?.running,
           `${to}: target ${picked || "none"}, focus "${focused}"`,
         );
+        // A tab switch remounts Diagnostics: the request was already
+        // applied, so it doesn't take the keyboard again.
+        await page.getByRole("tab", { name: "Network" }).click();
+        await page.getByRole("tab", { name: "Diagnostics" }).click();
+        await page.getByLabel("Trace target").and(page.locator(":enabled")).waitFor({ timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const refocused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+        check("Back on Diagnostics, the traced POP isn't picked again", refocused !== "Start trace", `focus "${refocused}"`);
         await closeSettings(page);
       }
     } else {
@@ -811,6 +819,24 @@ async function main() {
     );
     await page.getByRole("region", { name: "Current server" }).scrollIntoViewIfNeeded().catch(() => {});
     await shot(page, "current-server", "Current server: the game's server, its network, a ping-checked location and live ping");
+    // "Trace this server" picks exactly the server the card shows (its
+    // trace id carries the address the service checks), without starting.
+    const curTrace = page.getByRole("region", { name: "Current server" }).getByRole("button", { name: "Trace this server" });
+    if (cs?.trace && (await curTrace.count().catch(() => 0))) {
+      await curTrace.click();
+      await page.getByRole("tab", { name: "Diagnostics", selected: true }).waitFor({ timeout: 5000 }).catch(() => {});
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Start trace", null, { timeout: 5000 }).catch(() => {});
+      const picked = await page.getByLabel("Trace target").inputValue().catch(() => "");
+      const traceSt = (await api(page, "GET", "/diag/trace")).body;
+      check(
+        "Trace this server picks the server the card shows, without starting",
+        cs.trace.addr === stunIP && cs.trace.id === `current:${GAME_ID}:${stunIP}` && picked === cs.trace.id && !traceSt?.running,
+        `card ${cs.addr}, trace ${cs.trace.id}, picked ${picked || "none"}`,
+      );
+      await closeSettings(page);
+    } else {
+      check("Trace this server picks the server the card shows, without starting", false, `card ${cs?.addr}: no trace target or button`);
+    }
     await scrollTop(page);
     await openDetails(page);
     await scrollPanel(page, "Live ping");
