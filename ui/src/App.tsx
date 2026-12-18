@@ -17,6 +17,7 @@ import { FailsafeBanner } from "./components/FailsafeBanner";
 import { ConflictBanner } from "./components/Conflicts";
 import { Toasts, type Toast } from "./components/Toasts";
 import type { Point } from "./components/LiveGraph";
+import { rttKnown } from "./util";
 
 type Phase = "loading" | "offline" | "unauthorized" | "mapping" | "main";
 
@@ -158,8 +159,8 @@ export function App() {
         const evs = s.events ?? [];
         evs.slice(seenEvents.current.count).forEach((e) => pushToast(e.kind, e.msg));
         seenEvents.current.count = evs.length;
-        const beforeOk = s.before?.up && s.before_known !== false;
-        setHistory((h) => [...h.filter((p) => p.t > t - 65_000), { t, before: beforeOk ? s.before.rtt_ms : null, after: s.after?.up ? s.after.rtt_ms : null }]);
+        const beforeOk = rttKnown(s.before) && s.before_known !== false;
+        setHistory((h) => [...h.filter((p) => p.t > t - 65_000), { t, before: beforeOk ? s.before.rtt_ms : null, after: rttKnown(s.after) ? s.after.rtt_ms : null }]);
       }
     }, setDown);
   }, [phase, pushToast]);
