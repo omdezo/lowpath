@@ -14,7 +14,7 @@ import (
 // A later start reaches the copy that runs, which shows its window; the
 // socket is gone after Close, and a later Serve takes over.
 func TestSocketInstance(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketDir(t) // short: macOS' t.TempDir() is too long for a socket path
 	a := newSocketInstance("127.0.0.1:7878", dir, os.TempDir(), os.Getuid())
 	if filepath.Dir(a.Path()) != filepath.Join(dir, "lowpath") {
 		t.Fatalf("socket at %s, want under the runtime folder", a.Path())
@@ -98,7 +98,7 @@ func TestSocketInstanceNotInServiceFolder(t *testing.T) {
 
 // A socket file left by a killed copy is replaced.
 func TestSocketInstanceStale(t *testing.T) {
-	dir := t.TempDir()
+	dir := socketDir(t)
 	s := newSocketInstance("127.0.0.1:7878", dir, os.TempDir(), os.Getuid())
 	os.MkdirAll(filepath.Dir(s.Path()), 0o700)
 	ln, err := net.Listen("unix", s.Path())
@@ -124,7 +124,7 @@ func TestSocketInstanceStale(t *testing.T) {
 // socket goes in a private folder of this user in the temporary folder;
 // one there that is open to others is closed, a non-folder is refused.
 func TestSocketInstanceFallbacks(t *testing.T) {
-	tmp := t.TempDir()
+	tmp := socketDir(t)
 	s := newSocketInstance("127.0.0.1:7878", "", tmp, 1000)
 	if s.Path() != filepath.Join(tmp, "lowpath-1000", "ui-127-0-0-1-7878.sock") {
 		t.Errorf("socket at %s", s.Path())
