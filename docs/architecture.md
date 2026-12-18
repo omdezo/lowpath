@@ -564,7 +564,8 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   spans a stall counts as delivered (for `Up` and loss) but is no RTT or
   jitter sample. At most 3 s of stalls is taken out of an age, so on a PC
   that keeps stalling dead routes still fall back (fail-open), at most 3 s
-  later. `Analyze` uses wall time.
+  later. `Analyze` runs its own heartbeat for its length and beats before
+  judging, so its seed has the same view of a stall (#218).
 - **Primary server**: the remote with the most upstream packets in the last
   ~5 s. Snapshot lists up to 8 servers.
 - **Before** in capture mode: `icmp.Ping` to the primary server's IP, 5 Hz,
