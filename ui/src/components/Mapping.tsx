@@ -46,9 +46,11 @@ export function Mapping({ onDone }: { onDone: (m: MappingResult | null) => void 
         <div className="muted">
           {failed
             ? "Couldn't reach the relays. You can still browse; try Analyze later."
-            : result
+            : result?.best
               ? `${result.relays} relays probed · best: ${result.best} (${ms(result.best_ms)} ms${result.loaded ? ", measured during the bufferbloat test" : ""})`
-              : "Measuring latency to every relay near you"}
+              : result
+                ? `${result.relays} relays probed · no round trip measured`
+                : "Measuring latency to every relay near you"}
         </div>
         <div className="progress" aria-label="Route mapping progress" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
           <div style={{ width: `${progress}%` }} />
