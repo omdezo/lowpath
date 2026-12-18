@@ -235,3 +235,55 @@ func TestConflictsInLiveAPIAndDiagnostics(t *testing.T) {
 		t.Errorf("diagnostics: conflicts missing or user folder not cut: %s", body)
 	}
 }
+
+// The watch hands out copies: a caller that changes a live view or a
+// check's report (a client decoding JSON into the same value) doesn't
+// rewrite what the next boost is checked against (#224).
+func TestConflictReportsAreCopies(t *testing.T) {
+	w := &conflictWatch{last: &compat.Report{
+		Conflicts: []compat.Conflict{{ID: "exitlag", Level: compat.LevelBlock, Found: []string{"ExitLag.exe is running"}}},
+		Unchecked: []string{},
+	}}
+	v := w.view()
+	v.Conflicts[0].Level = compat.LevelInfo
+	v.Conflicts[0].Found[0] = "changed"
+	v.Unchecked = append(v.Unchecked, "changed")
+	c := w.current()
+	c.Conflicts[0].ID = "changed"
+	for _, got := range []compat.Report{*w.view(), w.current()} {
+		if len(got.Conflicts) != 1 || got.Conflicts[0].ID != "exitlag" || got.Conflicts[0].Level != compat.LevelBlock ||
+			got.Conflicts[0].Found[0] != "ExitLag.exe is running" || len(got.Unchecked) != 0 {
+			t.Errorf("the watch's report changed: %+v", got)
+		}
+	}
+	if (&conflictWatch{}).view() != nil {
+		t.Error("view before the first scan isn't nil")
+	}
+}
+
+// While route mode's own TUN carries the internet route, the conflict
+// check doesn't call the boost a VPN; once it stops, an adapter of that
+// index on the route is judged like any other (#149).
+func TestBoostAdapterIsNotAVPN(t *testing.T) {
+	fp := newFake(t)
+	fp.Privileges.SetElevated(true)
+	fp.Capture.SetOwnAdapter(9)
+	fp.Inventory.Set(compat.Inventory{Adapters: []compat.Adapter{{Index: 9, Name: "tun0", Type: 53, Up: true}}, DefaultRoute: 9})
+	ts, srv := newRealServer(t, fp)
+	call(t, ts, "PUT", "/api/settings", `{"capture_mode":"route","loopback_relay":true}`, nil)
+	var g gameView
+	call(t, ts, "POST", "/api/games/custom", `{"name":"LP Check","process":"lpcheck.exe"}`, &g)
+	if code, body := do(t, ts, "POST", "/api/apply", `{"game_id":"`+g.ID+`","mode":"smart"}`, csrf); code != 200 {
+		t.Fatalf("apply: %d %s", code, body)
+	}
+	var rep compat.Report
+	call(t, ts, "GET", "/api/conflicts?fresh=1", "", &rep)
+	if len(rep.Conflicts) != 0 {
+		t.Errorf("during the boost: %+v", rep.Conflicts)
+	}
+	srv.stopSession()
+	call(t, ts, "GET", "/api/conflicts?fresh=1", "", &rep)
+	if len(rep.Conflicts) != 1 || rep.Conflicts[0].ID != "vpn" {
+		t.Errorf("after the boost, tun0 on the route: %+v", rep.Conflicts)
+	}
+}

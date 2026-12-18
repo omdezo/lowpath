@@ -140,10 +140,18 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   necessary addresses pass (#131).
 
 ### Changed
+- The conflict check knows Lowpath's own network adapter by its index:
+  while Linux route mode's TUN device carries the internet route, the boost
+  is not reported as "Your VPN", whatever the adapter is called, and a real
+  VPN on the route still is (#149).
 - Test fixtures and docs use documentation addresses and AS numbers
   (AS64496–AS64511) and neutral example networks and locations (#131).
 
 ### Fixed
+- The conflict check hands out copies of its last report: the live view
+  used to share it, so code that changed a view (a client decoding into
+  the same value, in a test) rewrote what the next boost was checked
+  against, and the race detector caught it (#224).
 - A boost no longer falls back to the direct route for a second right after
   it starts when the PC is busy: a route in use is judged on what its
   probes said, so one whose first probes are still in flight (or not sent
