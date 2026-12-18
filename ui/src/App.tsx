@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Radio, Search, Settings as Gear, WifiOff, Zap } from "lucide-react";
 import { api, ApiError, describeError, subscribeLive } from "./api";
-import type { Bootstrap, Game, Live, Platform, RelayView, Settings } from "./types";
+import type { Bootstrap, Game, Live, Platform, RelayView, Settings, TraceRequest } from "./types";
 import { Logo } from "./components/Bits";
 import { Mapping } from "./components/Mapping";
 import { Library } from "./components/Library";
@@ -17,6 +17,7 @@ import { FailsafeBanner } from "./components/FailsafeBanner";
 import { ConflictBanner } from "./components/Conflicts";
 import { Toasts, type Toast } from "./components/Toasts";
 import type { Point } from "./components/LiveGraph";
+import { rttKnown } from "./util";
 
 type Phase = "loading" | "offline" | "unauthorized" | "mapping" | "main";
 
@@ -37,6 +38,16 @@ export function App() {
   const [relays, setRelays] = useState<RelayView[]>([]);
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [showSettings, setShowSettings] = useState<SettingsTab | null>(null);
+  // A game page asked to trace one of its servers: Diagnostics opens with
+  // it picked, until Settings closes.
+  const [traceRequest, setTraceRequest] = useState<TraceRequest | null>(null);
+  const traceServer = useCallback((r: TraceRequest) => {
+    setTraceRequest(r);
+    setShowSettings("diagnostics");
+  }, []);
+  // The trace card picked it: kept here, not in the card, which unmounts on
+  // a tab switch and would pick it (and take the focus) again.
+  const traceApplied = useCallback(() => setTraceRequest((r) => (r && !r.applied ? { ...r, applied: true } : r)), []);
   const [showAddGame, setShowAddGame] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   // The fail-open notice the user closed (by its time): hidden here at once,
@@ -148,8 +159,8 @@ export function App() {
         const evs = s.events ?? [];
         evs.slice(seenEvents.current.count).forEach((e) => pushToast(e.kind, e.msg));
         seenEvents.current.count = evs.length;
-        const beforeOk = s.before?.up && s.before_known !== false;
-        setHistory((h) => [...h.filter((p) => p.t > t - 65_000), { t, before: beforeOk ? s.before.rtt_ms : null, after: s.after?.up ? s.after.rtt_ms : null }]);
+        const beforeOk = rttKnown(s.before) && s.before_known !== false;
+        setHistory((h) => [...h.filter((p) => p.t > t - 65_000), { t, before: beforeOk ? s.before.rtt_ms : null, after: rttKnown(s.after) ? s.after.rtt_ms : null }]);
       }
     }, setDown);
   }, [phase, pushToast]);
@@ -360,6 +371,7 @@ export function App() {
               onError={onError}
               onOpenRelays={() => setShowSettings("relays")}
               onEnableLoopback={enableLoopback}
+              onTrace={traceServer}
             />
             {boot.demo && (
               <div style={{ maxWidth: 920, margin: "-22px auto 40px", padding: "0 28px" }}>
@@ -386,8 +398,13 @@ export function App() {
             setShowSettings(null);
             setPhase("mapping");
           }}
-          onClose={() => setShowSettings(null)}
+          onClose={() => {
+            setShowSettings(null);
+            setTraceRequest(null);
+          }}
           onError={onError}
+          traceRequest={traceRequest}
+          onTraceApplied={traceApplied}
         />
       )}
       {showAddGame && <AddGameModal games={games} onAdded={onGameAdded} onClose={() => setShowAddGame(false)} />}

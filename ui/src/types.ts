@@ -205,11 +205,18 @@ export interface WiFiSurvey {
   freq_mhz: number;
 }
 
+// A page of the system's own settings the app may open for the user
+// (POST /api/os/settings/{page}).
+export type SettingsPage = "location";
+
 export interface WiFiSurveyView {
   state: WiFiState;
   message?: string;
   result: WiFiSurvey | null;
   at: string;
+  // The settings page that lifts what stopped the survey, where this
+  // system has one (location access on Windows 11 24H2 and later).
+  settings?: SettingsPage;
 }
 
 export type WiFiTuningState = "applying" | "on" | "partial" | "failed" | "off";
@@ -408,6 +415,19 @@ export interface TraceTarget {
   kind: "public" | "relay" | "server";
 }
 
+// TraceRequest asks the route trace card to pick a target that a game page
+// named ("Trace this server"): a trace target id ("current:<game>:<IP>" for
+// the server the current-server card shows, or "pop:<game>:<POP>" for a
+// Valve POP; the service checks or looks up either itself) and how to show
+// it until the server's own name comes back with the result. applied: the
+// card has picked it once (App keeps this, as the card unmounts on a tab
+// switch).
+export interface TraceRequest {
+  targetId: string;
+  label: string;
+  applied?: boolean;
+}
+
 export interface TraceStatus {
   running: boolean;
   progress: TraceResult | null;
@@ -441,13 +461,21 @@ export interface VerdictCheck {
   facts?: string[] | null;
 }
 
+// A measurement that would make the verdict surer (diag.Suggestion).
+export type NextStepId = "bloat" | "trace" | "measure";
+export interface NextStep {
+  id: NextStepId;
+  text: string;
+}
+
 export interface Diagnosis {
   at: string;
   verdict: Verdict;
   checks: VerdictCheck[] | null;
   link: string;
   interface: string;
-  next?: { id: "bloat" | "trace" | "measure"; text: string }[] | null;
+  // What to run for a surer verdict: one step per check left unmeasured.
+  next?: NextStep[] | null;
   // The route from this PC to the game server, part by part.
   segments?: RouteSegment[] | null;
 }
@@ -682,6 +710,10 @@ export interface CurrentServerInfo {
   sent: number;
   received: number;
   ping_note?: string;
+  // trace: what "Trace this server" traces, this server; the id is checked
+  // by the service against the game's servers it knows. Absent: not
+  // traceable.
+  trace?: { id: string; addr: string };
 }
 
 export interface CurrentServer {

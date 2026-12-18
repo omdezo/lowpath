@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -70,6 +71,10 @@ type Config struct {
 	// Elevate: not supported on this platform.
 	Elevate func() error
 	Quit    func()
+	// OpenSettings opens a page of the system's settings for the user (the
+	// Wi-Fi card's "Open location settings"). Nil: this process has no
+	// window to open it on (the background service, tests).
+	OpenSettings SettingsOpener
 
 	// Session is the secret every /api request must carry in the session
 	// cookie (see LaunchPath). Empty: a random one, which is what the app
@@ -113,6 +118,10 @@ type Config struct {
 type ServerLists interface {
 	List(appID int) catalog.ServerList
 	Ping(appID int) catalog.ServerList
+	// TraceTarget is a relay address of one listed POP to trace, and its
+	// name; ok false when the list or the POP isn't known (it never starts
+	// a download).
+	TraceTarget(appID int, popID string) (addr netip.Addr, label string, ok bool)
 	Close()
 }
 
@@ -129,12 +138,14 @@ type Server struct {
 	ui      fs.FS
 	elevate func() error
 	quit    func()
-	auth    *auth
-	art     *artStore
-	bloat   *bloatRunner
-	trace   *traceRunner
-	line    *lineWatch
-	current *currentServers
+	// openSettings: see Config.OpenSettings.
+	openSettings SettingsOpener
+	auth         *auth
+	art          *artStore
+	bloat        *bloatRunner
+	trace        *traceRunner
+	line         *lineWatch
+	current      *currentServers
 	// conflicts names other boosters, packet filter drivers and
 	// full-tunnel VPNs (internal/compat).
 	conflicts *conflictWatch
@@ -147,6 +158,9 @@ type Server struct {
 	serviceNote string
 	// analyzeWait: see the constant; tests shorten it.
 	analyzeWait time.Duration
+	// scanFails holds back repeats of "the process list couldn't be read"
+	// (a scan runs every 3 s).
+	scanFails *logLimiter
 
 	// lifetime ends when the server closes; background work (the
 	// bufferbloat test) runs under it.
@@ -179,6 +193,11 @@ type analysisResult struct {
 	// measurement, so its pings are higher than the routes' own; it
 	// doesn't seed a boost's route ranking.
 	Loaded bool `json:"loaded,omitempty"`
+	// Link and Interface are the connection it was measured on (diag's
+	// LinkWiFi, ... and the adapter; "" unknown): the verdict doesn't
+	// compare routes measured on Wi-Fi once a cable is in use.
+	Link      string `json:"link,omitempty"`
+	Interface string `json:"interface,omitempty"`
 }
 
 type mappingResult struct {
@@ -268,7 +287,7 @@ func NewServer(cfg Config) (*Server, error) {
 	life, endLife := context.WithCancel(context.Background())
 	s := &Server{
 		store: cfg.Store, games: cfg.Games, net: cfg.Network, relays: cfg.Relays, servers: cfg.Servers, sim: cfg.Sim,
-		plat: cfg.Platform, locator: cfg.Locator, log: cfg.Log, ui: cfg.UI, elevate: cfg.Elevate, quit: cfg.Quit,
+		plat: cfg.Platform, locator: cfg.Locator, log: cfg.Log, ui: cfg.UI, elevate: cfg.Elevate, quit: cfg.Quit, openSettings: cfg.OpenSettings,
 		auth:   newAuth(cfg.Session),
 		art:    newArtStore(cfg.ArtDir, cfg.Log, cfg.Platform.Games, cfg.Platform.Icons),
 		status: "idle", analysis: map[string]analysisResult{},
@@ -280,6 +299,7 @@ func NewServer(cfg Config) (*Server, error) {
 		wifi:        newWiFiWatch(cfg.Platform.WiFi, cfg.NetStats, cfg.Log.With("component", "wifi")),
 		marker:      cfg.Marker,
 		analyzeWait: analyzeWait,
+		scanFails:   newLogLimiter(scanFailLogEvery, nil),
 		inService:   cfg.InService,
 		serviceNote: cfg.ServiceNote,
 	}
@@ -408,8 +428,24 @@ func (s *Server) scanInstalled() {
 	s.mu.Unlock()
 }
 
+// scanFailLogEvery is how often a process list that keeps failing to read
+// is logged.
+const scanFailLogEvery = time.Minute
+
+// scanRunning reads which games run, for the library's badges and for Stop
+// on game exit.
 func (s *Server) scanRunning() {
-	procs := s.plat.Games.Running()
+	procs, err := s.plat.Games.Running()
+	if err != nil {
+		// An unreadable process list says nothing about which games run:
+		// keep the last answer, and the session, until a scan succeeds.
+		// Read as "nothing runs", one failed snapshot mid-match would end
+		// the boost and log that the game exited.
+		if ok, held := s.scanFails.allow(); ok {
+			s.log.Warn("couldn't read the running programs, keeping the last scan", "err", err, "failed_since_last_log", held)
+		}
+		return
+	}
 	run := map[string]bool{}
 	for _, g := range s.allGames() {
 		for _, p := range g.Processes {
@@ -484,6 +520,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/processes", s.handleProcesses)
 	mux.HandleFunc("GET /api/art/{id}/{kind}", s.handleArt)
 	mux.HandleFunc("POST /api/elevate", s.handleElevate)
+	mux.HandleFunc("POST /api/os/settings/{page}", handleOpenSettings(s.openSettings, s.log))
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/location", s.handleLocation)
 	mux.HandleFunc("GET /api/conflicts", s.handleConflicts)
@@ -640,6 +677,7 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	var res engine.Analysis
 	var err error
+	link := s.currentLink()
 	loaded, ok := s.measureUnloaded(r.Context(), func() {
 		res, err = engine.Analyze(r.Context(), paths, opts, 2500*time.Millisecond)
 	})
@@ -651,7 +689,8 @@ func (s *Server) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		s.status = "idle"
 	}
 	if err == nil {
-		a := analysisResult{At: time.Now(), Direct: res.Direct, DirectKnown: res.DirectKnown, Paths: res.Paths, Loaded: loaded}
+		a := analysisResult{At: time.Now(), Direct: res.Direct, DirectKnown: res.DirectKnown, Paths: res.Paths, Loaded: loaded,
+			Link: link.Kind, Interface: link.Name}
 		if opts.Server.IsValid() {
 			a.Server = opts.Server.String()
 		}
@@ -703,7 +742,7 @@ func (s *Server) handleMapping(w http.ResponseWriter, r *http.Request) {
 	m := &mappingResult{At: time.Now(), Relays: len(specs), Loaded: loaded}
 	for _, p := range specs {
 		st := res.Paths[p.ID]
-		if st.Up && (m.Best == "" || st.RTT < m.BestMS) {
+		if st.Up && st.RTTKnown() && (m.Best == "" || st.RTT < m.BestMS) {
 			m.Best, m.BestMS = p.Label, st.RTT
 		}
 	}

@@ -219,6 +219,25 @@ func (s *Server) traceConfig(ctx context.Context, req traceRequest) (diag.TraceC
 	}
 	cfg := diag.TraceConfig{Mode: mode}
 	switch {
+	case strings.HasPrefix(req.TargetID, popTargetPrefix):
+		// A POP on a game page's Valve list ("Trace this server"): looked
+		// up here, so the address and the name are the list's, not the
+		// request's.
+		addr, label, err := s.popTraceTarget(req.TargetID)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Target, cfg.Host = addr, label
+	case strings.HasPrefix(req.TargetID, currentTargetPrefix):
+		// The server a game page's current-server card showed: the
+		// address is in the id, so the trace goes to the server the user
+		// saw even if the game has moved on or saved another since, but
+		// only if Lowpath itself knows it as that game's server.
+		addr, label, err := s.currentTraceTarget(req.TargetID)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Target, cfg.Host = addr, label
 	case req.TargetID != "":
 		var spec *engine.PathSpec
 		for _, p := range s.net.Paths("") {
@@ -253,6 +272,49 @@ func (s *Server) traceConfig(ctx context.Context, req traceRequest) (diag.TraceC
 		return cfg, errors.New("UDP mode needs one of your relays as the target: only a relay answers UDP probes on its port")
 	}
 	return cfg, nil
+}
+
+// popTargetPrefix starts the trace target id of a Valve POP:
+// "pop:<game id>:<POP id>". POPs aren't in traceTargets (a game lists
+// dozens); the game page names the one the user picked.
+const popTargetPrefix = "pop:"
+
+// popTraceTarget resolves a POP target id through the game's server list.
+func (s *Server) popTraceTarget(id string) (netip.Addr, string, error) {
+	rest := strings.TrimPrefix(id, popTargetPrefix)
+	i := strings.LastIndexByte(rest, ':')
+	if i <= 0 || i == len(rest)-1 {
+		return netip.Addr{}, "", fmt.Errorf("%q is not a server of a game's list", id)
+	}
+	g, ok := s.game(rest[:i])
+	if !ok || s.servers == nil || g.SteamApp <= 0 {
+		return netip.Addr{}, "", errors.New("that game has no server list to trace from")
+	}
+	addr, label, ok := s.servers.TraceTarget(g.SteamApp, rest[i+1:])
+	if !ok {
+		return netip.Addr{}, "", errors.New("that server isn't on the game's list any more, or has no address to trace; pick another one")
+	}
+	return addr, label, nil
+}
+
+// currentTraceTarget resolves a current-server target id: the game and
+// the IP in it, checked against the game's servers Lowpath knows of (a
+// session's, learned from traffic, or saved), never taken on trust.
+func (s *Server) currentTraceTarget(id string) (netip.Addr, string, error) {
+	gameID, ip, ok := strings.Cut(strings.TrimPrefix(id, currentTargetPrefix), ":")
+	a, err := netip.ParseAddr(ip)
+	if !ok || gameID == "" || err != nil {
+		return netip.Addr{}, "", fmt.Errorf("%q is not a game's server", id)
+	}
+	a = a.Unmap()
+	g, ok := s.game(gameID)
+	if !ok || !s.current.knows(g, s.sessionSnapshot(g.ID), a) {
+		return netip.Addr{}, "", errors.New("that game isn't using that server any more; pick another target")
+	}
+	if err := checkTraceAddr(a); err != nil {
+		return netip.Addr{}, "", err
+	}
+	return a, g.Name + " server", nil
 }
 
 // resolveTraceHost parses or looks up host (2 s at most) and checks that

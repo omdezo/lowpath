@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2, Play, Route, Square } from "lucide-react";
 import { api, describeError } from "../api";
-import type { TraceHop, TraceMode, TraceResult, TraceStatus, TraceTarget } from "../types";
+import type { TraceHop, TraceMode, TraceRequest, TraceResult, TraceStatus, TraceTarget } from "../types";
 import { fmtMs, pct } from "../util";
+import { DIAG_CARD } from "./diagCards";
 
 // The route trace (MTR): every router between this PC and a target, with
 // loss and delay at each, measured many times. Loss only counts when it
@@ -14,9 +15,15 @@ const OTHER = "__other";
 
 interface Props {
   onError: (msg: string, title?: string) => void;
+  // request: a game page asked to trace one of its servers. The card picks
+  // it, brings itself into view and puts the keyboard on Start trace; it
+  // doesn't start the trace, which takes minutes. onApplied: it did, once
+  // (request.applied from then on).
+  request?: TraceRequest | null;
+  onApplied?: () => void;
 }
 
-export function RouteTrace({ onError }: Props) {
+export function RouteTrace({ onError, request, onApplied }: Props) {
   const [st, setSt] = useState<TraceStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [targetId, setTargetId] = useState("");
@@ -46,7 +53,30 @@ export function RouteTrace({ onError }: Props) {
     };
   }, [poll]);
 
-  const targets = useMemo(() => st?.targets ?? [], [st?.targets]);
+  // A requested POP or current server isn't among the service's suggestions
+  // (a game lists dozens of POPs): it is offered as one more target, under
+  // the name the game page showed, and the service checks the id when the
+  // trace starts.
+  const targets = useMemo(() => {
+    const ts = st?.targets ?? [];
+    if (!request || ts.some((t) => t.id === request.targetId)) return ts;
+    return [...ts, { id: request.targetId, label: request.label, addr: "", udp: false, kind: "server" as const }];
+  }, [st?.targets, request]);
+  const section = useRef<HTMLElement>(null);
+  const startBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    // Once per request, when the card knows its targets. A running trace
+    // isn't interrupted: the target is picked for the next one, and the
+    // keyboard stays where it is (Stop shows instead of Start).
+    if (!request || request.applied || !st) return;
+    onApplied?.();
+    setTargetId(request.targetId);
+    setMode("icmp");
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    section.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    // After the render that enables the button for the new target.
+    window.setTimeout(() => startBtn.current?.focus({ preventScroll: true }), 0);
+  }, [request, st, onApplied]);
   // Default to the first relay (the route games take with Lowpath), else
   // whatever comes first.
   const chosen: TraceTarget | undefined = targets.find((t) => t.id === targetId) ?? (targetId === OTHER ? undefined : targets[0]);
@@ -86,7 +116,7 @@ export function RouteTrace({ onError }: Props) {
   const canStart = !!st && (targetId === OTHER ? host.trim() !== "" : !!chosen);
 
   return (
-    <section className="bloat trace" aria-label="Route trace">
+    <section className="bloat trace" aria-label="Route trace" id={DIAG_CARD.trace} ref={section}>
       <div className="bloat-head">
         <span className="bloat-ico">
           <Route size={18} />
@@ -153,7 +183,7 @@ export function RouteTrace({ onError }: Props) {
               <Square size={14} /> Stop
             </button>
           ) : (
-            <button className="btn btn-primary" onClick={start} disabled={busy || !canStart}>
+            <button className="btn btn-primary" onClick={start} disabled={busy || !canStart} ref={startBtn} data-primary>
               {busy ? <Loader2 size={14} className="spin" /> : <Play size={14} />} {st?.result ? "Trace again" : "Start trace"}
             </button>
           )}
@@ -176,6 +206,8 @@ export function RouteTrace({ onError }: Props) {
 }
 
 function targetLabel(t: TraceTarget): string {
+  // A requested POP has no address here: the server looks it up.
+  if (!t.addr) return t.label;
   const kind = t.kind === "relay" ? "relay" : t.kind === "server" ? "last server" : "";
   return `${t.label} · ${t.addr}${kind && !t.label.toLowerCase().includes(kind) ? ` (${kind})` : ""}`;
 }

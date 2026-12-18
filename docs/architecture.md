@@ -95,7 +95,7 @@ type Privileges interface {
     Relaunch(args []string) error  // ErrElevateCancelled when declined
 }
 type GameDetector interface {
-    Running() map[string]bool          // lower-case image names
+    Running() (map[string]bool, error) // lower-case image names; an unreadable process list is an error, never "nothing runs"
     RunningExe(names []string) string  // "" = none, or the OS won't tell
     SteamLibraries() []string
     SteamRoots() []string
@@ -556,6 +556,15 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   that has answered can take it. Every path down → fallback (direct, or
   dropped with the kill switch); with all relays dead from the start that
   happens at the 2 s tick, at most about 3 s after Start.
+- **Awake time** (#214): probe ages, `Up` and the start grace count the
+  time the engine could run, not wall time. A 50 ms heartbeat goroutine
+  (`awakeClock`) records a gap of ≥ 500 ms as a stall, plus 250 ms for the
+  readers to drain the replies queued meanwhile; the selection loop and
+  Snapshot beat with `time.Now()` before judging. A reply whose round trip
+  spans a stall counts as delivered (for `Up` and loss) but is no RTT or
+  jitter sample. At most 3 s of stalls is taken out of an age, so on a PC
+  that keeps stalling dead routes still fall back (fail-open), at most 3 s
+  later. `Analyze` uses wall time.
 - **Primary server**: the remote with the most upstream packets in the last
   ~5 s. Snapshot lists up to 8 servers.
 - **Before** in capture mode: `icmp.Ping` to the primary server's IP, 5 Hz,
@@ -576,6 +585,10 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   (`[{addr, pkts_up, pkts_down, last_seen, primary}]`), `server_leg_ms`,
   `server_leg_known`, `before_known`. `listen` is "" in capture mode.
 - Stats JSON gains `server_ms` (relay→server leg included in `rtt_ms`, 0 if unknown).
+- `samples` is the number of round trips behind `rtt_ms`, `jitter_ms` and
+  `server_ms`. A path can be `up` with `samples` 0 (every reply in the
+  window spanned a stall): its latency is unknown, not 0 ms. The engine
+  ranks it after every measured path, and the UI shows "—" (`rttKnown`).
 
 ## Relay, lpcheck, deploy
 
@@ -706,8 +719,11 @@ func Sanitize(pops []POP)                                     // fixes POP.Geo, 
 func NewSDRSource(client HTTPDoer, base string) *SDRSource    // Fetch(ctx, appID) ([]byte, error)
 func NewPOPProber(p Pinger, now func() time.Time) *POPProber  // Probe(ctx, pops, done func(id, POPPing))
 func NewDirCache(dir string) *DirCache                        // Load/Save(key) of the last good download
-func NewValveServers(ValveOptions) *ValveServers              // List(appID), Ping(appID), Close()
+func NewValveServers(ValveOptions) *ValveServers              // List(appID), Ping(appID), TraceTarget(appID, popID), Close()
 ```
+
+`*ValveServers` is the app's `ServerLists` (`Config.Servers`): `List`,
+`Ping`, `TraceTarget` and `Close`.
 
 - **Source:** `GET https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid=N`
   (no key). 15 s timeout, 4 MiB cap, `{"success":false}` = no list. The
@@ -736,6 +752,14 @@ func NewValveServers(ValveOptions) *ValveServers              // List(appID), Pi
   at once (the card's "Try again"). A new list that lands during a ping
   round gets its own round when that one ends. A 200 reply that isn't a
   config (Wi-Fi login page, proxy) is reported as such.
+- **Trace target:** `TraceTarget(appID, popID) (addr, label, ok)` is the
+  relay a route trace to a POP goes to ("Trace the route" on the card),
+  found by id or alias in the list already held (it never starts a
+  download): an IPv4 relay, the family the pings use, else an IPv6 one
+  (the trace measures IPv6 too, and says so on a PC without it); `label`
+  is "Valve <city> (<id>)". `ok` is false for an unknown list or POP, or
+  a POP without relays, which the card lists in `no_relay` and never shows,
+  so every POP row can be traced.
 
 ## Current server — `internal/app/current.go`
 
@@ -800,7 +824,7 @@ catalog entry or not:
 
 | Method | Path | Response |
 |---|---|---|
-| GET | /api/games/{id}/current-server | `{state: "live"\|"last"\|"none", source, message, watch: {state: "on"\|"idle"\|"needs_admin"\|"unsupported"\|"error", message}, server: null \| {addr, proto, pkts_up, pkts_down, last_seen, network: NetworkInfo\|null, network_note, looking_up, lan, geo: {state, distance_km, max_km, note}, ping_ms, jitter_ms, loss_pct, sent, received, ping_note}, others: [{addr, proto, pkts_up, pkts_down}], you: {city, country}\|null}` |
+| GET | /api/games/{id}/current-server | `{state: "live"\|"last"\|"none", source, message, watch: {state: "on"\|"idle"\|"needs_admin"\|"unsupported"\|"error", message}, server: null \| {addr, proto, pkts_up, pkts_down, last_seen, network: NetworkInfo\|null, network_note, looking_up, lan, geo: {state, distance_km, max_km, note}, ping_ms, jitter_ms, loss_pct, sent, received, ping_note, trace?: {id, addr}}, others: [{addr, proto, pkts_up, pkts_down}], you: {city, country}\|null}` |
 
 The snapshot's `servers` entries gain `proto`.
 
@@ -1258,6 +1282,18 @@ polls while `state` is `loading` or `pinging` is true.
 | DELETE | /api/diag/bloat | | stops a running test; the same view |
 | GET | /api/diag/trace | | `{running, progress: null \| TraceResult, result: null \| TraceResult, error?, targets: [{id, label, addr, udp, kind}], defaults: {count, interval_s}}` |
 | POST | /api/diag/trace | `{target_id}` or `{host}`, `mode: "icmp"\|"udp"` | 202 + the same; 400 `bad_target`; 409 `trace_running` or `bloat_running` |
+
+`target_id` is one of the `targets` (`relay:<id>`, `server:<game>`,
+`cloudflare`) or a target a game page names, which isn't in that list:
+`pop:<game>:<POP>`, a Valve POP looked up in the game's server list
+(`ServerLists.TraceTarget`; the address and the name are the list's), or
+`current:<game>:<IP>`, the server the game's current-server card showed
+(its `server.trace.id`). That IP is traced only when Lowpath knows it as
+one of the game's servers itself (in the session carrying the game,
+learned from the game's traffic, or saved); otherwise 400 `bad_target`, so
+the address in the id is never taken on trust. Both are traced over ICMP
+(UDP mode needs a relay) and named `Valve <city> (<id>)` or `<game>
+server`. With `target_id` set, `host` is ignored.
 | DELETE | /api/diag/trace | | stops a running trace and keeps what it measured; the same view |
 | GET | /api/diag/trace/report | | the last trace as a text table (`lowpath-route-trace.txt`); 404 `no_trace` |
 | GET | /api/diag/gateway | | `GatewayView{state: "idle"\|"measuring"\|"on"\|"paused"\|"no_gateway"\|"offline"\|"no_reply"\|"no_permission"\|"cant_send"\|"unsupported", message, note, running, rate_hz, gateway, interface, link, since, stats: null \| {window_s, sent, lost, loss_pct, p50_ms, p95_ms, p99_ms, min_ms, max_ms, jitter_ms, spikes, max_loss_run, limited}, series: [{t, sent, lost, p50_ms, max_ms}]}`; asking keeps the pinger running for 15 s |
@@ -1368,6 +1404,13 @@ prints that URL to stderr only, never to the log.
   check's note, address and protocol, AS and ISP, prefix, and ping, jitter
   and loss with "—" and the reason when unknown; "Live" or "Last time"; the
   other servers the game talks to; why the flow watch is off when it is.
+  **Trace this server** (when `server.trace` is set) opens Settings →
+  Diagnostics with exactly that server picked (`server.trace.id`, shown as
+  "<game> server · <IP> (live|last time)") and the keyboard on Start
+  trace; the trace starts only when pressed. The request is picked once:
+  App keeps it, marked applied, until Settings closes, so a tab switch or
+  a trace ending doesn't pick it (or take the keyboard) again. While a
+  trace runs it is picked for the next one and the keyboard stays put.
 - `live.failsafe` (no session running) → a banner above the page: "Boost
   stopped to keep your game connected" or "Your last boost was cut short",
   the service's message and detail, and a Dismiss button that hides it
@@ -1377,10 +1420,11 @@ prints that URL to stderr only, never to the log.
   page, with or without relays, lists the POPs with city, id, country,
   direct ping and loss (six rows, "Show all"), "—" and the reason when a POP
   doesn't answer, a "Ping again" button ("Try again" when the download
-  failed), and when the list was fetched. The card polls every 1.2 s while
-  a download or ping round runs, every 10 s after a failed download (so the
-  service's retry happens), and every 60 s otherwise (hourly refresh,
-  5-minute re-ping).
+  failed), and when the list was fetched. Each row has a **Trace the
+  route** button (`pop:<game>:<POP>`, opened like Trace this server). The
+  card polls every 1.2 s while a download or ping round runs, every 10 s
+  after a failed download (so the service's retry happens), and every 60 s
+  otherwise (hourly refresh, 5-minute re-ping).
 
 ## Verification
 

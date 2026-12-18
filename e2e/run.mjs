@@ -516,6 +516,32 @@ async function main() {
       await popList.waitFor({ timeout: 5000 }).catch(() => {});
       const uiRows = await popList.getByRole("listitem").count().catch(() => 0);
       check("Game page shows the Valve server list", uiRows > 0, `${uiRows} rows shown`);
+      // "Trace the route" opens Diagnostics with that POP picked and the
+      // keyboard on Start trace; the trace itself isn't started.
+      const traceBtn = popList.getByRole("button", { name: /^Trace the route to / }).first();
+      if (await traceBtn.count().catch(() => 0)) {
+        const to = (await traceBtn.getAttribute("aria-label")) ?? "";
+        await traceBtn.click();
+        await page.getByRole("tab", { name: "Diagnostics", selected: true }).waitFor({ timeout: 5000 }).catch(() => {});
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Start trace", null, { timeout: 5000 }).catch(() => {});
+        const picked = await page.getByLabel("Trace target").inputValue().catch(() => "");
+        const focused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+        const traceSt = (await api(page, "GET", "/diag/trace")).body;
+        check(
+          "Trace the route opens Diagnostics with that Valve POP picked, without starting",
+          picked.startsWith("pop:cs2:") && focused === "Start trace" && !traceSt?.running,
+          `${to}: target ${picked || "none"}, focus "${focused}"`,
+        );
+        // A tab switch remounts Diagnostics: the request was already
+        // applied, so it doesn't take the keyboard again.
+        await page.getByRole("tab", { name: "Network" }).click();
+        await page.getByRole("tab", { name: "Diagnostics" }).click();
+        await page.getByLabel("Trace target").and(page.locator(":enabled")).waitFor({ timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const refocused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+        check("Back on Diagnostics, the traced POP isn't picked again", refocused !== "Start trace", `focus "${refocused}"`);
+        await closeSettings(page);
+      }
     } else {
       const card = page.getByRole("region", { name: "Valve servers" });
       const said = await card.getByRole("status").first().textContent({ timeout: 15000 }).catch(() => "");
@@ -570,6 +596,21 @@ async function main() {
     await page.getByRole("tab", { name: "Diagnostics" }).click();
     await page.getByRole("button", { name: "Run test" }).waitFor();
     await shot(page, "diagnostics", "Settings → Diagnostics: the verdict with nothing measured yet");
+    // With checks unmeasured, the verdict lists what to run, and a step
+    // whose test is on the page leads to it with the keyboard on its button.
+    const steps = page.locator(".verdict-next li");
+    await steps.first().waitFor({ timeout: 8000 }).catch(() => {});
+    const stepIds = await steps.evaluateAll((ls) => ls.map((l) => l.dataset.step));
+    await page.locator(".verdict-next").getByRole("button", { name: "Bufferbloat test" }).click().catch(() => {});
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Run test", null, { timeout: 5000 }).catch(() => {});
+    const focused = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    check(
+      "The verdict lists the next steps, and the bufferbloat step leads to its test",
+      stepIds.includes("bloat") && stepIds.includes("trace") && focused === "Run test",
+      `steps ${stepIds.join(", ") || "none"}; focus on "${focused}"`,
+    );
+    await scrollToStart(page, ".verdict-next");
+    await shot(page, "verdict-next", "Diagnostics verdict: for a surer answer, the tests still to run");
 
     // The router pinger runs while the tab is open (20 Hz), and its card
     // shows numbers, or "—" and why (a router that ignores ping, no rights).
@@ -740,6 +781,22 @@ async function main() {
     const offText = (await card.locator(".bloat-verdict").textContent().catch(() => "")) ?? "";
     // On a cable the reason is the cable; on Wi-Fi, the disconnect.
     check("A disconnected Wi-Fi shows — and why, not old numbers", /isn't connected|over a cable/.test(offText) && !offText.includes("-61"), offText.slice(0, 160));
+    // Windows 11 24H2 refuses the scan without location access: the card
+    // says which setting and offers to open it (not pressed here: it would
+    // open the tester's own Settings app).
+    fs.writeFileSync(wifiFile, JSON.stringify({ link: WIFI.link, survey_error: "location" }));
+    await card.locator(".bloat-stats").waitFor({ timeout: 8000 }).catch(() => {});
+    await card.getByRole("button", { name: /Check channel/ }).click();
+    const fix = card.getByRole("button", { name: "Open location settings" });
+    await fix.waitFor({ timeout: 8000 }).catch(() => {});
+    const locText = (await card.locator(".bloat-facts").textContent().catch(() => "")) ?? "";
+    check(
+      "A scan refused for location says which setting, with a button that opens it",
+      (await fix.isVisible().catch(() => false)) && /Let desktop apps access your location/.test(locText),
+      locText.slice(0, 160),
+    );
+    await scrollToStart(page, '[data-testid="wifi-card"]');
+    await shot(page, "wifi-location", "Wi-Fi link: Check channel refused for location access, with a button to the setting");
     fs.writeFileSync(wifiFile, JSON.stringify(WIFI));
 
     await page.getByRole("tab", { name: "Optimization" }).click();
@@ -793,6 +850,24 @@ async function main() {
     );
     await page.getByRole("region", { name: "Current server" }).scrollIntoViewIfNeeded().catch(() => {});
     await shot(page, "current-server", "Current server: the game's server, its network, a ping-checked location and live ping");
+    // "Trace this server" picks exactly the server the card shows (its
+    // trace id carries the address the service checks), without starting.
+    const curTrace = page.getByRole("region", { name: "Current server" }).getByRole("button", { name: "Trace this server" });
+    if (cs?.trace && (await curTrace.count().catch(() => 0))) {
+      await curTrace.click();
+      await page.getByRole("tab", { name: "Diagnostics", selected: true }).waitFor({ timeout: 5000 }).catch(() => {});
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Start trace", null, { timeout: 5000 }).catch(() => {});
+      const picked = await page.getByLabel("Trace target").inputValue().catch(() => "");
+      const traceSt = (await api(page, "GET", "/diag/trace")).body;
+      check(
+        "Trace this server picks the server the card shows, without starting",
+        cs.trace.addr === stunIP && cs.trace.id === `current:${GAME_ID}:${stunIP}` && picked === cs.trace.id && !traceSt?.running,
+        `card ${cs.addr}, trace ${cs.trace.id}, picked ${picked || "none"}`,
+      );
+      await closeSettings(page);
+    } else {
+      check("Trace this server picks the server the card shows, without starting", false, `card ${cs?.addr}: no trace target or button`);
+    }
     await scrollTop(page);
     await openDetails(page);
     await scrollPanel(page, "Live ping");

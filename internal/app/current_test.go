@@ -545,3 +545,116 @@ func TestCurrentServerResetDoesNotHoldUpStartUp(t *testing.T) {
 		t.Fatalf("after the reset: watching %v, %d starts, %d resets", fp.Flows.Watching(), fp.Flows.Starts(), fp.Flows.Resets())
 	}
 }
+
+// "Trace this server" traces the server the card shows (#140). A live TCP
+// primary is never saved, and a new one is saved only every few seconds,
+// so the card's server is named by an id with its address in it, which the
+// trace checks against the game's servers Lowpath knows of itself.
+func TestTraceTheCurrentServer(t *testing.T) {
+	fp := newFake(t)
+	ts, srv := newRealServer(t, fp, func(c *Config) {
+		c.Locator, c.ServerLookup = &fakeLocator{}, &fakeLookup{}
+		c.Ping = func(netip.Addr, time.Duration) (time.Duration, error) { return 0, icmp.ErrTimeout }
+	})
+	clock := time.Now()
+	srv.current.now = func() time.Time { return clock }
+	tick := func() {
+		clock = clock.Add(time.Second)
+		srv.scanRunning()
+		srv.current.tick(srv.runningGames())
+	}
+	type traceResp struct {
+		State  string `json:"state"`
+		Server *struct {
+			Addr  string `json:"addr"`
+			Trace *struct {
+				ID   string `json:"id"`
+				Addr string `json:"addr"`
+			} `json:"trace"`
+		} `json:"server"`
+	}
+	get := func() traceResp {
+		var r traceResp
+		if code := call(t, ts, "GET", "/api/games/cs2/current-server", "", &r); code != 200 {
+			t.Fatalf("current-server: %d", code)
+		}
+		return r
+	}
+	traceOK := func(id, want string) {
+		t.Helper()
+		cfg, err := srv.traceConfig(t.Context(), traceRequest{TargetID: id})
+		if err != nil || cfg.Target.String() != want || cfg.Host != "Counter-Strike 2 server" || cfg.Mode != diag.TraceICMP {
+			t.Fatalf("%s: %+v, %v; want a trace to %s", id, cfg, err, want)
+		}
+	}
+	refused := func(req traceRequest) {
+		t.Helper()
+		if cfg, err := srv.traceConfig(t.Context(), req); err == nil {
+			t.Errorf("%+v: %+v, want refused", req, cfg)
+		}
+	}
+
+	// Nothing seen yet: nothing to trace, and an address the client makes
+	// up isn't traced.
+	if r := get(); r.Server != nil {
+		t.Fatalf("before the game: %+v", r)
+	}
+	refused(traceRequest{TargetID: "current:cs2:203.0.113.70"})
+
+	// Older servers are saved; the game plays live over TCP elsewhere.
+	if err := srv.store.RecordServer("cs2", netip.MustParseAddrPort("[2001:db8::5]:27015")); err != nil {
+		t.Fatal(err)
+	}
+	old := netip.MustParseAddrPort("198.51.100.9:27015")
+	if err := srv.store.RecordServer("cs2", old); err != nil {
+		t.Fatal(err)
+	}
+	cs2PID := fakePIDs(1)[0]
+	fp.Games.SetRunning("cs2.exe")
+	fp.Owners.Set(nil, map[uint32]string{cs2PID: "cs2.exe"})
+	tick()
+	local := netip.MustParseAddrPort("192.168.1.20:50125")
+	live := netip.MustParseAddrPort("203.0.113.70:5223")
+	for range 3 {
+		for range 5 {
+			fp.Flows.Emit(detect.FlowEvent{PID: cs2PID, Proto: "tcp", Local: local, Remote: live, Outbound: true})
+		}
+		tick()
+	}
+	r := get()
+	if r.State != "live" || r.Server == nil || r.Server.Addr != live.String() || r.Server.Trace == nil ||
+		r.Server.Trace.ID != "current:cs2:203.0.113.70" || r.Server.Trace.Addr != "203.0.113.70" {
+		t.Fatalf("live: %+v", r.Server)
+	}
+	// The card's id traces the server shown, not the saved one.
+	traceOK(r.Server.Trace.ID, "203.0.113.70")
+	traceOK("current:cs2:198.51.100.9", "198.51.100.9") // saved: known too
+	traceOK("current:cs2:2001:db8::5", "2001:db8::5")   // an IPv6 one too
+	for _, req := range []traceRequest{
+		{TargetID: "current:cs2:192.0.2.44"},                // not one of the game's servers
+		{TargetID: "current:valorant:203.0.113.70"},         // not that game's
+		{TargetID: "current:nope:203.0.113.70"},             // no such game
+		{TargetID: "current:cs2:"},                          // malformed
+		{TargetID: "current:cs2"},                           // malformed
+		{TargetID: "current:cs2:203.0.113.70:5223"},         // malformed
+		{TargetID: "current:cs2:203.0.113.70", Mode: "udp"}, // only a relay answers UDP probes
+	} {
+		refused(req)
+	}
+
+	// The game exits and the learned server ages out: the card shows the
+	// saved one, and the live one is no longer traced by id.
+	fp.Games.SetRunning()
+	for range 3 {
+		tick()
+	}
+	clock = clock.Add(watchLinger + 10*time.Minute)
+	tick()
+	tick()
+	r = get()
+	if r.State != "last" || r.Server == nil || r.Server.Trace == nil || r.Server.Trace.ID != "current:cs2:198.51.100.9" {
+		t.Fatalf("after the game: %+v", r.Server)
+	}
+	traceOK(r.Server.Trace.ID, "198.51.100.9")
+	refused(traceRequest{TargetID: "current:cs2:203.0.113.70"})
+}
