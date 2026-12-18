@@ -194,6 +194,12 @@ go test ./...
 - **Engine:** the real client, relay and dedup over lossy simulated links
   (about 9% loss direct vs 0.00% with 3 copies), failover, no route flapping,
   kill switch, capture mode, relay restarts.
+  The time shift for duplicates (`ChooseShift`) against `netsim`'s
+  `JointLoss` and on a shared Gilbert-Elliott segment with fixed seeds:
+  13 ms for 3% loss in 8 ms bursts makes losing both copies 5.2x rarer than
+  sending them at once (12 ms would give 4.6x); 30 ms bursts hit the 20 ms
+  clamp and say so; no loss, no usable model and loss above 20% each get
+  their own answer.
 - **Network simulator (`internal/netsim`):** Gilbert-Elliott burst loss
   against its closed forms (mean loss, mean burst length, n-step state
   probabilities) over 2 million packets per model with fixed seeds, per

@@ -9,6 +9,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Time-shifted duplicates' shift (roadmap L2) now comes from the measured
+  burst model instead of the mean burst: the shortest shift at which both
+  copies are lost at least 5x less often than copies sent at once, within
+  4 to 20 ms (13 ms for 3% loss in 8 ms bursts, where one mean burst only
+  gives 2.8x), saying when the 20 ms limit or the loss level keeps it short
+  (#196).
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and

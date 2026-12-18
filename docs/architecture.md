@@ -576,6 +576,22 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   (`[{addr, pkts_up, pkts_down, last_seen, primary}]`), `server_leg_ms`,
   `server_leg_known`, `before_known`. `listen` is "" in capture mode.
 - Stats JSON gains `server_ms` (relay→server leg included in `rtt_ms`, 0 if unknown).
+- **Time shift** (`shift.go`, roadmap L2; the shifted send itself is #49):
+  `ChooseShift(BurstModel{P01, P10, Step}, ShiftPolicy{Gain, Min, Max})`
+  picks how long after the first copy to send the second, from a lane's
+  measured Gilbert model (TStats `p01`/`p10`; `Step` is the spacing of the
+  samples they came from). Copies n steps apart are both lost with
+  probability `πB·(πB + (1−πB)·λⁿ)` (`πB = p/(p+r)`, `λ = 1−p−r`; as
+  `netsim.GilbertElliott.JointLoss`), so the shift is the shortest d,
+  rounded up to a millisecond, with `λ^(d/Step) ≤ (1/Gain − πB)/(1−πB)`,
+  clamped to `[Min, Max]`. `DefaultShiftPolicy` is 5x within 4–20 ms: 13 ms
+  for 3% loss in 8 ms bursts, about 1.6 mean bursts, since one mean burst
+  gives only 2.8x. The result says how it fits (`ShiftFits`;
+  `ShiftClamped` when the target needs more than Max; `ShiftOutOfReach`
+  when no shift gets there, at loss above 1/Gain; `ShiftNoLoss`;
+  `ShiftUnknown` for no usable model, which gets Min) with the predicted
+  gain at the shift and the unclamped shift needed, so the UI can say when
+  the clamp stops it short.
 
 ## Relay, lpcheck, deploy
 
