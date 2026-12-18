@@ -911,6 +911,18 @@
   font-weight: 600;
 }
 
+/* The Wi-Fi survey's way out of a refusal: a button to the system setting. */
+.wifi-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.wifi-fix .btn {
+  flex: none;
+}
+
 /* Diagnostics: the verdict's next steps, under its checks. */
 .verdict-next {
   margin-top: 12px;
