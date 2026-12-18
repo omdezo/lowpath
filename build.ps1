@@ -25,14 +25,22 @@
     there is none (a fresh clone), the placeholder page that says how to
     build it.
 
+.PARAMETER Release
+    Build release artifacts (anything handed to someone else): stop when
+    there is no UI build in ui\dist\app instead of embedding the placeholder
+    page, and build the programs with -tags release, which fail to compile
+    without it.
+
 .EXAMPLE
     .\build.ps1
     .\build.ps1 -SkipTests -SkipUI
+    .\build.ps1 -Release
 #>
 [CmdletBinding()]
 param(
     [switch]$SkipTests,
-    [switch]$SkipUI
+    [switch]$SkipUI,
+    [switch]$Release
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +69,43 @@ function Invoke-WithEnv([hashtable]$Vars, [scriptblock]$Command) {
     }
 }
 
+# Remove-OldUIBuild deletes what UI builds wrote before they moved to
+# ui\dist\app (#173): ui\dist\assets and ui\dist\index.html. Nothing serves
+# them any more, but //go:embed all:dist still puts them in every binary.
+# Only what git doesn't track goes (a branch from before ui\dist\app tracks
+# ui\dist\index.html), and only in this repository's own work tree: outside
+# one (a source archive) nothing is removed. Only git's exit code decides: with
+# 'Stop', Windows PowerShell turns any line git writes to stderr into an error.
+function Remove-OldUIBuild {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $uiDist = Join-Path $root 'ui\dist'
+    $prefix = git -C $uiDist rev-parse --show-prefix 2>$null
+    if ($LASTEXITCODE -ne 0 -or "$prefix".Trim() -ne 'ui/dist/') { return }
+    foreach ($name in 'assets', 'index.html') {
+        $path = Join-Path $uiDist $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $tracked = git -C $uiDist ls-files -- $name 2>$null
+        if ($LASTEXITCODE -ne 0 -or $tracked) { continue }
+        # Never Remove-Item -Recurse here: in Windows PowerShell 5.1 it
+        # follows a junction or directory symlink and deletes what it points
+        # to, outside the repo. A link (ReparsePoint) is deleted on its own,
+        # without recursing; a real folder goes with .NET's recursive delete,
+        # which removes a link inside it without recursing through it either.
+        # Method errors don't stop the script under 'Continue', hence the
+        # try/catch: a failed removal must throw, not be reported as done.
+        try {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            $link = ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+            if ($link -or $item -isnot [IO.DirectoryInfo]) { $item.Delete() } else { $item.Delete($true) }
+        } catch {
+            throw "Could not remove ui\dist\${name}: $_"
+        }
+        $what = if ($link) { ' (a link: only the link, not what it points to)' } else { '' }
+        Write-Host "Removed ui\dist\${name}${what}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
+    }
+}
+
 Push-Location $root
 try {
     if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw 'Go is not installed (https://go.dev/dl/)' }
@@ -69,6 +114,7 @@ try {
     # npm run build writes ui\dist\app, which git ignores; without it the
     # programs embed the tracked ui\dist\placeholder page instead.
     $uiBuilt = Join-Path $root 'ui\dist\app\index.html'
+    Remove-OldUIBuild
     if ($SkipUI) {
         Write-Host '==> UI: skipped (-SkipUI), embedding the existing ui\dist\app' -ForegroundColor Yellow
     } else {
@@ -79,7 +125,13 @@ try {
             Invoke-Native 'npm run build' { npm run build }
         } finally { Pop-Location }
     }
-    if (-not (Test-Path $uiBuilt)) {
+    # A release build must carry the UI: -tags release makes ui fail to
+    # compile without ui\dist\app\index.html (ui\release.go).
+    $goTags = @()
+    if ($Release) {
+        if (-not (Test-Path $uiBuilt)) { throw 'No UI build in ui\dist\app, and a release build must not embed the placeholder page: run npm run build in ui, or build without -SkipUI.' }
+        $goTags = @('-tags', 'release')
+    } elseif (-not (Test-Path $uiBuilt)) {
         Write-Warning 'No UI build in ui\dist\app: the app will show a page that says how to build it. Run without -SkipUI.'
     }
 
@@ -112,16 +164,16 @@ try {
     New-Item -ItemType Directory -Force $dist | Out-Null
     New-Item -ItemType Directory -Force (Join-Path $root 'bin') | Out-Null
     Invoke-WithEnv @{ GOOS = 'windows'; GOARCH = 'amd64' } {
-        Invoke-Native 'dist\Lowpath.exe' { go build -trimpath -ldflags '-H windowsgui -s -w' -o (Join-Path $dist 'Lowpath.exe') ./cmd/lowpath }
-        Invoke-Native 'dist\lowpathsvc.exe' { go build -trimpath -ldflags '-s -w' -o (Join-Path $dist 'lowpathsvc.exe') ./cmd/lowpathsvc }
+        Invoke-Native 'dist\Lowpath.exe' { go build @goTags -trimpath -ldflags '-H windowsgui -s -w' -o (Join-Path $dist 'Lowpath.exe') ./cmd/lowpath }
+        Invoke-Native 'dist\lowpathsvc.exe' { go build @goTags -trimpath -ldflags '-s -w' -o (Join-Path $dist 'lowpathsvc.exe') ./cmd/lowpathsvc }
         Invoke-Native 'bin\lowpathsvc.exe (for the end-to-end test)' { go build -o (Join-Path $root 'bin\lowpathsvc.exe') ./cmd/lowpathsvc }
-        Invoke-Native 'dist\lpcheck.exe' { go build -trimpath -ldflags '-s -w' -o (Join-Path $dist 'lpcheck.exe') ./cmd/lpcheck }
+        Invoke-Native 'dist\lpcheck.exe' { go build @goTags -trimpath -ldflags '-s -w' -o (Join-Path $dist 'lpcheck.exe') ./cmd/lpcheck }
         Invoke-Native 'bin\lowpath.exe (console, for debugging)' { go build -o (Join-Path $root 'bin\lowpath.exe') ./cmd/lowpath }
     }
     foreach ($arch in @('amd64', 'arm64')) {
         Invoke-WithEnv @{ GOOS = 'linux'; GOARCH = $arch; CGO_ENABLED = '0' } {
-            Invoke-Native "dist\relay-linux-$arch" { go build -trimpath -ldflags '-s -w' -o (Join-Path $dist "relay-linux-$arch") ./cmd/relay }
-            Invoke-Native "dist\lowpath-linux-$arch" { go build -trimpath -ldflags '-s -w' -o (Join-Path $dist "lowpath-linux-$arch") ./cmd/lowpath }
+            Invoke-Native "dist\relay-linux-$arch" { go build @goTags -trimpath -ldflags '-s -w' -o (Join-Path $dist "relay-linux-$arch") ./cmd/relay }
+            Invoke-Native "dist\lowpath-linux-$arch" { go build @goTags -trimpath -ldflags '-s -w' -o (Join-Path $dist "lowpath-linux-$arch") ./cmd/lowpath }
         }
     }
     # macOS: one universal Lowpath.app for Apple silicon and Intel Macs.
@@ -129,7 +181,7 @@ try {
     foreach ($arch in @('arm64', 'amd64')) {
         $out = Join-Path $root "bin\lowpath-darwin-$arch"
         Invoke-WithEnv @{ GOOS = 'darwin'; GOARCH = $arch; CGO_ENABLED = '0' } {
-            Invoke-Native "bin\lowpath-darwin-$arch" { go build -trimpath -ldflags '-s -w' -o $out ./cmd/lowpath }
+            Invoke-Native "bin\lowpath-darwin-$arch" { go build @goTags -trimpath -ldflags '-s -w' -o $out ./cmd/lowpath }
         }
         $macBins += $out
     }

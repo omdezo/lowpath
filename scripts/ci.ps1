@@ -13,7 +13,10 @@
                 darwin/arm64, darwin/amd64 and windows/arm64; the whole module
                 (tests included) vets for linux and darwin
       ui        npm ci (when needed) + typecheck + production build to
-                ui\dist\app; fails if the build changed what git status shows
+                ui\dist\app; fails if the build changed what git status shows;
+                go vet -tags release (the release build compiles). First
+                removes the output of UI builds from before ui\dist\app
+                (ui\dist\assets, ui\dist\index.html) where git doesn't track it
       build     dist\Lowpath.exe, dist\lowpathsvc.exe and dist\lpcheck.exe
       e2e       end-to-end UI test (only with -E2E)
 
@@ -173,6 +176,43 @@ function Get-TreeState {
     return (@($lines) -join "`n")
 }
 
+# Remove-OldUIBuild deletes what UI builds wrote before they moved to
+# ui\dist\app (#173): ui\dist\assets and ui\dist\index.html. Nothing serves
+# them any more, but //go:embed all:dist still puts them in every binary.
+# Only what git doesn't track goes (a branch from before ui\dist\app tracks
+# ui\dist\index.html), and only in this repository's own work tree: outside
+# one (a source archive) nothing is removed. As in Get-TreeState, only git's
+# exit code decides, not what it writes to stderr.
+function Remove-OldUIBuild {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $uiDist = Join-Path $root 'ui\dist'
+    $prefix = git -C $uiDist rev-parse --show-prefix 2>$null
+    if ($LASTEXITCODE -ne 0 -or "$prefix".Trim() -ne 'ui/dist/') { return }
+    foreach ($name in 'assets', 'index.html') {
+        $path = Join-Path $uiDist $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $tracked = git -C $uiDist ls-files -- $name 2>$null
+        if ($LASTEXITCODE -ne 0 -or $tracked) { continue }
+        # Never Remove-Item -Recurse here: in Windows PowerShell 5.1 it
+        # follows a junction or directory symlink and deletes what it points
+        # to, outside the repo. A link (ReparsePoint) is deleted on its own,
+        # without recursing; a real folder goes with .NET's recursive delete,
+        # which removes a link inside it without recursing through it either.
+        # Method errors don't stop the script under 'Continue', hence the
+        # try/catch: a failed removal must throw, not be reported as done.
+        try {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            $link = ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+            if ($link -or $item -isnot [IO.DirectoryInfo]) { $item.Delete() } else { $item.Delete($true) }
+        } catch {
+            throw "Could not remove ui\dist\${name}: $_"
+        }
+        $what = if ($link) { ' (a link: only the link, not what it points to)' } else { '' }
+        Write-Host "Removed ui\dist\${name}${what}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
+    }
+}
+
 # With -Report, check up front that the result can be published, so a dirty
 # tree is caught before the run instead of after it.
 $reportTarget = if ($Report) { Get-ReportTarget } else { $null }
@@ -219,6 +259,7 @@ try {
         Invoke-Stage 'ui' {
             # The build must leave git status as it found it: its output goes
             # to ui\dist\app, which git ignores, never to a tracked file.
+            Remove-OldUIBuild
             $before = Get-TreeState
             Push-Location (Join-Path $root 'ui')
             try {
@@ -235,6 +276,10 @@ try {
                 $new = @($after -split "`n" | Where-Object { $_ -and $was -notcontains $_ })
                 throw "npm run build changed what git status shows (build output belongs in ui\dist\app):`n$($new -join "`n")"
             }
+            # Release builds (-tags release) embed this build and refuse the
+            # placeholder; check that they compile.
+            go vet -tags release ./...
+            if ($LASTEXITCODE -ne 0) { throw 'go vet -tags release failed' }
             $global:LASTEXITCODE = 0
         }
     }
