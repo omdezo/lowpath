@@ -10,8 +10,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 
 ### Added
 - Server leg loss and jitter: the egress relay keeps its last 60 pings to
-  each game server and reports the leg's loss and RFC 3550 jitter with
-  every probe reply, next to its latest round trip. A boost's snapshot
+  each game server and reports the leg's loss (once it has all 60, so one
+  lost ping can't read as a lossy leg) and RFC 3550 jitter with every
+  probe reply, next to its latest round trip. A boost's snapshot
   carries them, and the verdict uses them to tell a lagging game
   server from a clean route; loss that only the relay sees, with a steady
   leg, lowers its confidence and says a server limiting ping looks the

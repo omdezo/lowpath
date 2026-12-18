@@ -618,13 +618,17 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   Each server also keeps a `legWindow` (`legwindow.go`) of its latest 60
   ping outcomes, a minute at the default interval: loss over the window,
   and RFC 3550 jitter of the replies' round trips (`J += (|D| − J)/16`, D
-  the change from the previous reply's RTT, lost pings skipped). Sixty
-  pings make one lost ping 1.7%, under the verdict's 2% bar for blaming
-  the server, while still describing the current minute of play. Loss is
-  reported from 20 outcomes and jitter from 20 reply-to-reply
-  comparisons (the verdict's `minPathSamples`), and both only while the
-  RTT is known: misses that made it unknown may be a server that stopped
-  answering ping, not a measured 100% loss.
+  the change from the previous reply's RTT, lost pings skipped). Loss is
+  reported only once the window is full, so one lost ping is at most
+  1/60 = 1.7%, under the verdict's 2% bar for blaming the server: over
+  fewer pings a single loss would read 5% at 20 and stay at or over 2% up
+  to 50, enough for one dropped ping to turn "your ISP's route" into "the
+  game server's end". Jitter is reported from 20 reply-to-reply
+  comparisons (the verdict's `minPathSamples`), so it can be known before
+  loss is, or loss before it when many pings are lost; each is reported
+  on its own. Both are reported only while the RTT is known: misses that
+  made it unknown may be a server that stopped answering ping, not a
+  measured 100% loss.
 - Probe replies carry `proto.AppendServerLeg` (RTT, loss, jitter).
 - Lane statistics (`internal/tstats`, roadmap L1): each return address of a
   flow is a lane (slot 0..7; a slot freed by a forgotten address gets a new

@@ -197,3 +197,29 @@ func TestVerdictServerHintWording(t *testing.T) {
 		t.Errorf("hint wording: %s", all)
 	}
 }
+
+// The most one lost ping can read on the relay's leg is 1 of the relay's
+// full 60-ping window, 1.7%: that leaves the verdict where it is with the
+// leg unreported or clean. At 1 of 20 (5%) it used to turn the ISP's route
+// into the game server's end at high confidence.
+func TestVerdictOneLostLegPingDoesNotFlip(t *testing.T) {
+	clean := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	oneLost := 100.0 / 60
+	for _, leg := range []*float64{nil, ptr(0.0), ptr(oneLost)} {
+		name := pctText(leg)
+		// The direct route loses: the ISP's route, whatever the leg says.
+		p := boostPath(PathStats{RTTMS: 30, LossPct: 6, JitterMS: 2, Samples: 50}, clean, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = leg, ptr(1.0)
+		wantVerdict(t, diagnose(Evidence{Link: cableLink(), Boost: p}), VerdictISP, ConfidenceMedium)
+		// Every route is clean: nobody to blame.
+		p = boostPath(PathStats{RTTMS: 30, LossPct: 0, JitterMS: 2, Samples: 50}, clean, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = leg, ptr(1.0)
+		d := diagnose(Evidence{Link: cableLink(), Boost: p})
+		if d.Verdict.ID == VerdictServer {
+			t.Errorf("leg %s%%: verdict %s (%s)", name, d.Verdict.ID, d.Verdict.Confidence)
+		}
+		if c := check(t, d, ruleServer); c.Status == CheckFound {
+			t.Errorf("leg %s%%: server check %s %q", name, c.Status, c.Summary)
+		}
+	}
+}

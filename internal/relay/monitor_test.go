@@ -44,13 +44,21 @@ func TestMonitorReportsLossAndJitter(t *testing.T) {
 			t.Fatal("server forgotten while in use")
 		}
 	}
-	for i := range legMinPings - 1 {
+	for i := range legJitterPairs {
 		ping(i)
 	}
 	if l := m.observe(a); !l.HasRTT || l.HasLoss || l.HasJitter {
-		t.Fatalf("after %d pings: %+v, want the RTT alone", legMinPings-1, l)
+		t.Fatalf("after %d pings: %+v, want the RTT alone", legJitterPairs, l)
 	}
-	for i := legMinPings - 1; i < 200; i++ {
+	// 59 pings are 47 replies, enough for the jitter, but loss waits for a
+	// full window.
+	for i := legJitterPairs; i < legWindowSize-1; i++ {
+		ping(i)
+	}
+	if l := m.observe(a); !l.HasRTT || l.HasLoss || !l.HasJitter {
+		t.Fatalf("after %d pings: %+v, want the RTT and jitter, no loss yet", legWindowSize-1, l)
+	}
+	for i := legWindowSize - 1; i < 200; i++ {
 		ping(i)
 	}
 	l := m.observe(a)

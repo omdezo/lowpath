@@ -287,8 +287,8 @@ func TestProbeReplyCarriesServerRTT(t *testing.T) {
 	}
 }
 
-// The relay's pings to the server lose every fourth reply: once enough have
-// an outcome, probe replies carry that loss and the leg's jitter next to
+// The relay's pings to the server lose every fourth reply: once a full
+// window has an outcome, probe replies carry that loss and the leg's jitter next to
 // its RTT.
 func TestProbeReplyCarriesServerLoss(t *testing.T) {
 	var calls atomic.Int64
@@ -310,10 +310,10 @@ func TestProbeReplyCarriesServerLoss(t *testing.T) {
 			t.Fatal(err)
 		}
 		l := proto.ParseServerLeg(p)
-		if l.HasLoss && calls.Load() >= legWindowSize+4 {
-			// A full window of 60 pings is 15 lost (25%); while it fills,
-			// up to one more or fewer lost than a quarter.
-			if !l.HasRTT || l.RTT != 30*time.Millisecond || l.LossPct < 20 || l.LossPct > 30 {
+		if l.HasLoss {
+			// Loss is reported once the window is full, and any 60 pings
+			// in a row are 15 lost (25%).
+			if calls.Load() < legWindowSize || !l.HasRTT || l.RTT != 30*time.Millisecond || l.LossPct != 25 {
 				t.Fatalf("leg %+v, want 30 ms and about 25%% loss", l)
 			}
 			if !l.HasJitter || l.Jitter != 0 {

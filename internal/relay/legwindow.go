@@ -7,21 +7,22 @@ import (
 
 const (
 	// legWindowSize is how many of a server's latest pings its loss is
-	// taken over: a minute at the default 1 s interval. The client weighs
-	// the leg against its own route over seconds and blames the server only
-	// at 2% loss (diag's routeLossPct), so the window must be long enough
-	// that a single lost ping (1/60 = 1.7%) can't do that on its own, and
-	// short enough to describe the current minute of play rather than the
-	// whole session, which a server change already starts afresh.
+	// taken over: a minute at the default 1 s interval. Loss is reported
+	// only once the window is full, so it always describes the same span,
+	// the current minute of play (a server change already starts afresh),
+	// and so that one lost ping is 1/60 = 1.7%: under the 2% at which the
+	// client's verdict blames the server or a route (diag's routeLossPct).
+	// Over fewer pings a single lost one reads 5% at 20 and is at or over
+	// 2% up to 50, which would let one dropped ping at the relay flip the
+	// verdict; one loss says too little to be shown as a rate that high.
 	legWindowSize = 60
-	// legMinPings is how many pings with an outcome it takes before loss is
-	// reported, and how many replies compared with the one before them
-	// before jitter is: the same 20
-	// samples the verdict asks of every route (diag's minPathSamples), so
-	// the leg is never judged on less than the routes it is compared with.
-	// By then the RFC 3550 estimate, which starts at 0, has also come most
-	// of the way to its steady value (1 - (15/16)^20 ≈ 72%).
-	legMinPings = 20
+	// legJitterPairs is how many replies compared with the one before them
+	// it takes before jitter is reported: the same 20 samples the verdict
+	// asks of every route (diag's minPathSamples). By then the RFC 3550
+	// estimate, which starts at 0, has come most of the way to its steady
+	// value (1 - (15/16)^20 ≈ 72%). Jitter can be known before loss is, or
+	// after it (when many pings are lost), so each is reported on its own.
+	legJitterPairs = 20
 )
 
 // legWindow keeps the outcomes of the latest pings to one game server: how
@@ -66,24 +67,24 @@ func (w *legWindow) addJitter(rtt time.Duration) {
 	if w.any {
 		d := math.Abs(float64(rtt - w.prev))
 		w.jitter += (d - w.jitter) / 16
-		w.pairs = min(w.pairs+1, legMinPings)
+		w.pairs = min(w.pairs+1, legJitterPairs)
 	}
 	w.prev, w.any = rtt, true
 }
 
-// loss is the share of the held pings that got no reply, in percent; ok is
-// false until legMinPings have an outcome.
+// loss is the share of the window's pings that got no reply, in percent; ok
+// is false until the window is full (see legWindowSize).
 func (w *legWindow) loss() (pct float64, ok bool) {
-	if w.n < legMinPings {
+	if w.n < legWindowSize {
 		return 0, false
 	}
 	return 100 * float64(w.nLost) / float64(w.n), true
 }
 
-// jitterEstimate is the RFC 3550 jitter; ok is false until legMinPings
+// jitterEstimate is the RFC 3550 jitter; ok is false until legJitterPairs
 // replies have been compared with the one before them.
 func (w *legWindow) jitterEstimate() (time.Duration, bool) {
-	if w.pairs < legMinPings {
+	if w.pairs < legJitterPairs {
 		return 0, false
 	}
 	return time.Duration(math.Round(w.jitter)), true

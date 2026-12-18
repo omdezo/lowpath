@@ -10,26 +10,28 @@ const ms = time.Millisecond
 
 func TestLegWindowLoss(t *testing.T) {
 	var w legWindow
-	for i := range legMinPings - 1 {
+	for i := range legWindowSize - 1 {
 		w.add(10*ms, i%4 != 0)
 	}
 	if _, ok := w.loss(); ok {
-		t.Fatalf("loss known after %d pings, want %d first", legMinPings-1, legMinPings)
+		t.Fatalf("loss known after %d pings, want a full window of %d first", legWindowSize-1, legWindowSize)
 	}
 	w.add(10*ms, true)
-	// Pings 0, 4, 8, 12, 16 lost: 5 of 20.
+	// Pings 0, 4, ..., 56 lost: 15 of 60.
 	if pct, ok := w.loss(); !ok || pct != 25 {
 		t.Fatalf("loss %v/%v, want 25%%", pct, ok)
 	}
 
-	// Fill the window with replies: the early losses age out one by one.
-	for range legWindowSize - legMinPings {
+	// Replies from here on: the early losses age out one by one.
+	for range legWindowSize / 2 {
 		w.add(10*ms, true)
 	}
-	if pct, _ := w.loss(); math.Abs(pct-100*5.0/legWindowSize) > 1e-9 {
-		t.Fatalf("full window: loss %v, want 5 of %d", pct, legWindowSize)
+	// The window now holds pings 30..89, and of those only 32, 36, ..., 56
+	// were lost: 7 of 60.
+	if pct, _ := w.loss(); math.Abs(pct-100*7.0/legWindowSize) > 1e-9 {
+		t.Fatalf("half aged out: loss %v, want 7 of %d", pct, legWindowSize)
 	}
-	for range legMinPings {
+	for range legWindowSize / 2 {
 		w.add(10*ms, true)
 	}
 	if pct, _ := w.loss(); pct != 0 {
@@ -73,19 +75,40 @@ func TestLegWindowJitterRFC3550(t *testing.T) {
 
 func TestLegWindowJitterNeedsComparisons(t *testing.T) {
 	var w legWindow
-	// Alternate reply and loss: plenty of outcomes, but every reply still
-	// counts against the reply before it.
-	for i := range 2 * legMinPings {
+	// Alternate reply and loss: every reply still counts against the reply
+	// before it, so 40 pings are 19 comparisons.
+	for i := range 2 * legJitterPairs {
 		w.add(time.Duration(10+i%4)*ms, i%2 == 0)
 	}
-	if _, ok := w.loss(); !ok {
-		t.Fatal("loss unknown after 40 pings")
-	}
 	if _, ok := w.jitterEstimate(); ok {
-		t.Fatalf("jitter known after %d comparisons, want %d", w.pairs, legMinPings)
+		t.Fatalf("jitter known after %d comparisons, want %d", w.pairs, legJitterPairs)
 	}
 	w.add(10*ms, true)
 	if _, ok := w.jitterEstimate(); !ok {
 		t.Fatalf("jitter unknown after %d comparisons", w.pairs)
+	}
+	// Jitter is known before the window is full, and loss isn't yet.
+	if _, ok := w.loss(); ok {
+		t.Fatalf("loss known after %d pings", w.n)
+	}
+}
+
+// verdictLossPct is diag's routeLossPct, the loss at which the verdict
+// blames a route or the server's end.
+const verdictLossPct = 2
+
+// One lost ping is not evidence of a lossy leg: however many pings the
+// window holds when it is lost, wherever it falls among them, it is either
+// not reported yet or reads under the verdict's bar.
+func TestLegWindowOneLossStaysUnderTheVerdictBar(t *testing.T) {
+	for at := range legWindowSize + 10 {
+		var w legWindow
+		for i := range 2 * legWindowSize {
+			w.add(10*ms, i != at)
+			if pct, ok := w.loss(); ok && pct >= verdictLossPct {
+				t.Fatalf("ping %d lost: after %d pings loss reads %.2f%%, at or over the verdict's %d%%",
+					at, i+1, pct, verdictLossPct)
+			}
+		}
 	}
 }
