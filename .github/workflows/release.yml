@@ -1,0 +1,147 @@
+name: Release
+
+# Builds the programs for a version tag from source and attaches them to a
+# draft GitHub release, so players can download Lowpath instead of building
+# it (#242). It runs only when someone pushes a v* tag or starts it by hand
+# for an existing tag; ordinary pushes and pull requests never spend Actions
+# minutes. The release stays a draft until a maintainer publishes it, and a
+# published release's files are never replaced.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v0.3.0"
+        required: true
+
+# A tag push and a manual run for the same tag must not race to create two
+# drafts.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The build runs npm install scripts and every test, so it gets no token
+  # that can write: read-only permissions and no credentials left in .git.
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # On a manual run, the tag itself, never a branch of the same name.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+
+      # The tag must name the version the programs report, so a download
+      # never says it is a different version than its release.
+      - name: Check the tag against the app's version
+        run: |
+          version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/app/server.go)
+          if [ -z "$version" ] || [ "v$version" != "$TAG" ]; then
+            echo "Tag $TAG doesn't match internal/app/server.go Version '$version'" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # No npm cache: a release is built from the lockfile alone.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # A release must carry the real UI, never the placeholder page that
+      # says how to build it (#172: -tags release also refuses to compile
+      # without it once that lands; until then this check does).
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          test -f dist/app/index.html
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      # Lowpath.exe's file and product version come from the .syso; make it
+      # for this version, as build.ps1 does when its inputs change.
+      - name: Windows version resource
+        run: |
+          go run github.com/tc-hib/go-winres@v0.3.3 make --in cmd/lowpath/winres/winres.json --arch amd64 \
+            --out cmd/lowpath/rsrc --file-version "$VERSION.0" --product-version "$VERSION.0"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p dist bin
+          b() { go build -tags release -trimpath -ldflags "${LDFLAGS:--s -w}" "$@"; }
+          GOOS=windows GOARCH=amd64 LDFLAGS="-H windowsgui -s -w" b -o dist/Lowpath.exe ./cmd/lowpath
+          GOOS=windows GOARCH=amd64 b -o dist/lowpathsvc.exe ./cmd/lowpathsvc
+          GOOS=windows GOARCH=amd64 b -o dist/lpcheck.exe ./cmd/lpcheck
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch b -o dist/lowpath-linux-$arch ./cmd/lowpath
+            GOOS=linux GOARCH=$arch b -o dist/relay-linux-$arch ./cmd/relay
+            GOOS=darwin GOARCH=$arch b -o bin/lowpath-darwin-$arch ./cmd/lowpath
+          done
+          go run ./scripts/macapp -out dist/Lowpath-macos.zip -version "$VERSION" bin/lowpath-darwin-arm64 bin/lowpath-darwin-amd64
+          mkdir out
+          (cd dist && zip -qr ../out/Lowpath-windows-amd64.zip Lowpath.exe lowpathsvc.exe lpcheck.exe)
+          cp dist/Lowpath-macos.zip dist/lowpath-linux-* dist/relay-linux-* out/
+          # As a deploy/ folder: unzipped next to relay-linux-<arch>,
+          # deploy-relay.ps1 finds the relay one folder up.
+          zip -qr out/lowpath-relay-deploy.zip deploy
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: out/
+          if-no-files-found: error
+
+  # The only step that can write: no checkout, no build, just gh.
+  attach:
+    name: Attach to a draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: out
+
+      # The programs are not code-signed yet (#86): Windows SmartScreen and
+      # macOS Gatekeeper warn on first start. The draft's notes say so.
+      - name: Create or update the draft
+        run: |
+          set -euo pipefail
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "Release $TAG is already published; not replacing the files players download." >&2
+              exit 1
+            fi
+          else
+            version=${TAG#v}
+            notes="Built from $TAG by the Release workflow ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The programs are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper warn on first start. Check downloads against SHA256SUMS. See CHANGELOG.md for what changed."
+            gh release create "$TAG" --draft --verify-tag --title "Lowpath $version" --notes "$notes"
+          fi
+          cd out
+          gh release upload "$TAG" * --clobber
