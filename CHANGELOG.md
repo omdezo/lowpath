@@ -9,6 +9,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Wi-Fi card: when Windows refuses *Check channel* for want of location
+  access, an *Open location settings* button opens that page of the
+  Settings app (`ms-settings:privacy-location`, as Microsoft recommends);
+  the check itself still runs only when pressed. The window opens the
+  page itself, never the background service, and the API opens only pages
+  Lowpath names, never a URL from the request (#158).
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and
@@ -140,6 +146,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   necessary addresses pass (#131).
 
 ### Changed
+- Settings → Diagnostics stops asking while the window is hidden: the
+  router pings, Wi-Fi and verdict cards no longer poll a minimised or
+  covered window, so the router pinger idles 15 s after the window is
+  hidden (a boost keeps it running), and the cards ask again the moment
+  the window shows. The three cards share one polling hook, which also
+  never lets an older answer replace a newer one (#161).
 - Test fixtures and docs use documentation addresses and AS numbers
   (AS64496–AS64511) and neutral example networks and locations (#131).
 
@@ -220,6 +232,14 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   the session to end in the API, then in the window. The log now says
   when the game was first seen during a session, so the check can say
   which half missed (#177, #201).
+- Shutting down stops the game-art warm-up: closing the app or the service
+  cancels the cover downloads still running and waits for them (and for
+  the learned-server and game-detection loops, and the artwork a page is
+  loading), so nothing writes into the data folder afterwards and no
+  half-written image is left in the art folder. The service tests download
+  art from a fake Steam CDN instead of the internet, which also stops them
+  failing now and then with "directory is not empty" when removing their
+  temporary folder (#206).
 
 ## [0.2.0] - 2026-10-26
 
