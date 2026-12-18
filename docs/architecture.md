@@ -628,7 +628,11 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   loss is, or loss before it when many pings are lost; each is reported
   on its own. Both are reported only while the RTT is known: misses that
   made it unknown may be a server that stopped answering ping, not a
-  measured 100% loss.
+  measured 100% loss. For the same reason the window is emptied when the
+  RTT goes unknown (the 3 misses that did it included) and refills from
+  the next reply, so an outage's misses never come back as loss once the
+  server answers again; misses before the first reply aren't counted
+  either.
 - Probe replies carry `proto.AppendServerLeg` (RTT, loss, jitter).
 - Lane statistics (`internal/tstats`, roadmap L1): each return address of a
   flow is a lane (slot 0..7; a slot freed by a forgotten address gets a new

@@ -120,15 +120,24 @@ func (m *monitor) run(a netip.Addr, s *server) {
 
 // record folds one ping result into s and reports whether a is still in use;
 // an idle server is forgotten here, by its own pinger, so the map entry and
-// the goroutine always go away together.
+// the goroutine always go away together. The leg's window counts a miss as
+// loss only while the RTT is known: misses before the first reply, and the
+// maxMisses in a row that make the RTT unknown (and any after them), are
+// left out, and the window refills from the next reply.
 func (m *monitor) record(a netip.Addr, s *server, rtt time.Duration, err error) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.recent.add(rtt, err == nil)
 	if err != nil {
 		s.misses++
-		if s.misses >= maxMisses {
+		switch {
+		case s.misses >= maxMisses:
+			// An outage, or a server that stopped answering ping: not a
+			// loss rate. Its first misses go too, and the window starts
+			// afresh at the next reply.
 			s.known = false
+			s.recent = legWindow{}
+		case s.known:
+			s.recent.add(0, false)
 		}
 	} else {
 		s.misses = 0
@@ -137,6 +146,7 @@ func (m *monitor) record(a netip.Addr, s *server, rtt time.Duration, err error) 
 		} else {
 			s.rtt, s.known = rtt, true
 		}
+		s.recent.add(rtt, true)
 	}
 	if time.Since(s.lastUsed) > serverIdle {
 		delete(m.servers, a)

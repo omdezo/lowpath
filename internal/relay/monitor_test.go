@@ -2,6 +2,7 @@ package relay
 
 import (
 	"errors"
+	"math"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -169,5 +170,47 @@ func TestMonitorLimit(t *testing.T) {
 	m.stop()
 	if _, ok := observeRTT(m, netip.MustParseAddr("192.0.2.201")); ok || m.count() != maxServers {
 		t.Fatal("stopped monitor accepted a new server")
+	}
+}
+
+// Pings missed while the RTT is unknown are an outage, or a server that
+// stopped answering ping; either way not a measured loss, so they don't
+// stay in the window to be reported once replies come back.
+func TestMonitorOutageMissesAreNotLoss(t *testing.T) {
+	m := newMonitor(nil, time.Hour)
+	a := netip.MustParseAddr("198.51.100.31")
+	s := &server{lastUsed: time.Now()}
+	m.servers[a] = s
+	record := func(n int, err error) {
+		t.Helper()
+		for range n {
+			if !m.record(a, s, 10*time.Millisecond, err) {
+				t.Fatal("server forgotten while in use")
+			}
+		}
+	}
+	record(legWindowSize, nil)
+	if l := m.observe(a); !l.HasLoss || l.LossPct != 0 {
+		t.Fatalf("clean window: %+v", l)
+	}
+	// Ten misses in a row: the RTT goes unknown after maxMisses of them.
+	record(10, errNoReply)
+	if l := m.observe(a); l != (proto.ServerLeg{}) {
+		t.Fatalf("during the outage: %+v, want nothing known", l)
+	}
+	// Replies again. The outage's misses would still be in a 60-ping window
+	// here (10 of 60, 16.7%); none of them may be reported as loss.
+	record(legWindowSize-10, nil)
+	if l := m.observe(a); !l.HasRTT || (l.HasLoss && l.LossPct != 0) {
+		t.Fatalf("%d replies after the outage: %+v, want the RTT and no loss", legWindowSize-10, l)
+	}
+	record(10, nil)
+	if l := m.observe(a); !l.HasLoss || l.LossPct != 0 {
+		t.Fatalf("a full window after the outage: %+v, want a known 0%% loss", l)
+	}
+	// A miss or two while the RTT stays known is loss, and is counted.
+	record(1, errNoReply)
+	if l := m.observe(a); !l.HasLoss || math.Abs(l.LossPct-100.0/legWindowSize) > 1e-9 {
+		t.Fatalf("one miss in a full window: %+v, want 1 of %d", l, legWindowSize)
 	}
 }
