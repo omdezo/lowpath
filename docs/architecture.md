@@ -95,7 +95,7 @@ type Privileges interface {
     Relaunch(args []string) error  // ErrElevateCancelled when declined
 }
 type GameDetector interface {
-    Running() map[string]bool          // lower-case image names
+    Running() (map[string]bool, error) // lower-case image names; an unreadable process list is an error, never "nothing runs"
     RunningExe(names []string) string  // "" = none, or the OS won't tell
     SteamLibraries() []string
     SteamRoots() []string
@@ -556,6 +556,15 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   that has answered can take it. Every path down → fallback (direct, or
   dropped with the kill switch); with all relays dead from the start that
   happens at the 2 s tick, at most about 3 s after Start.
+- **Awake time** (#214): probe ages, `Up` and the start grace count the
+  time the engine could run, not wall time. A 50 ms heartbeat goroutine
+  (`awakeClock`) records a gap of ≥ 500 ms as a stall, plus 250 ms for the
+  readers to drain the replies queued meanwhile; the selection loop and
+  Snapshot beat with `time.Now()` before judging. A reply whose round trip
+  spans a stall counts as delivered (for `Up` and loss) but is no RTT or
+  jitter sample. At most 3 s of stalls is taken out of an age, so on a PC
+  that keeps stalling dead routes still fall back (fail-open), at most 3 s
+  later. `Analyze` uses wall time.
 - **Primary server**: the remote with the most upstream packets in the last
   ~5 s. Snapshot lists up to 8 servers.
 - **Before** in capture mode: `icmp.Ping` to the primary server's IP, 5 Hz,
@@ -576,6 +585,33 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   (`[{addr, pkts_up, pkts_down, last_seen, primary}]`), `server_leg_ms`,
   `server_leg_known`, `before_known`. `listen` is "" in capture mode.
 - Stats JSON gains `server_ms` (relay→server leg included in `rtt_ms`, 0 if unknown).
+- `samples` is the number of round trips behind `rtt_ms`, `jitter_ms` and
+  `server_ms`. A path can be `up` with `samples` 0 (every reply in the
+  window spanned a stall): its latency is unknown, not 0 ms. The engine
+  ranks it after every measured path, and the UI shows "—" (`rttKnown`).
+- **Time shift** (`shift.go`, roadmap L2; the shifted send itself is #49):
+  `ChooseShift(BurstModel{P01, P10, Step}, ShiftPolicy{Gain, Min, Max})`
+  picks how long after the first copy to send the second, from a lane's
+  measured Gilbert model (TStats `p01`/`p10`; `Step` is the spacing of the
+  samples they came from). Copies n steps apart are both lost with
+  probability `πB·(πB + (1−πB)·λⁿ)` (`πB = p/(p+r)`, `λ = 1−p−r`; as
+  `netsim.GilbertElliott.JointLoss`), so the shift is the shortest whole
+  millisecond d from Min on with gain `1/(πB + (1−πB)·λ^(d/Step)) ≥ Gain`,
+  at most Max. With bursts (λ > 0) that is the closed form
+  `λ^(d/Step) ≤ (1/Gain − πB)/(1−πB)`; with anti-correlated loss (λ < 0,
+  p + r > 1) the gain swings between odd and even step counts, a shift
+  counts the steps it reaches into, and the shortest one is found step by
+  step. `DefaultShiftPolicy` is 5x within 4–20 ms: 13 ms for 3% loss in
+  8 ms bursts, about 1.6 mean bursts, since one mean burst gives only 2.8x.
+  A policy it can't use (Gain NaN, infinite or below 1; Min negative or
+  above Max; Max above 1 s; bounds not whole milliseconds) is replaced by
+  the default. The result says how it fits, and `ShiftFits` exactly when
+  the predicted gain at the shift reaches Gain: `ShiftClamped` when the
+  target needs more than Max (which gets Max), `ShiftOutOfReach` when no
+  shift from Min on gets there, as at loss above 1/Gain (Max),
+  `ShiftNoLoss`, and `ShiftUnknown` for no usable model (both Min). It
+  carries the predicted gain at the shift and the shift that would be
+  needed without Max, so the UI can say when the clamp stops it short.
 
 ## Relay, lpcheck, deploy
 
