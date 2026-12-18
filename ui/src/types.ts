@@ -205,11 +205,18 @@ export interface WiFiSurvey {
   freq_mhz: number;
 }
 
+// A page of the system's own settings the app may open for the user
+// (POST /api/os/settings/{page}).
+export type SettingsPage = "location";
+
 export interface WiFiSurveyView {
   state: WiFiState;
   message?: string;
   result: WiFiSurvey | null;
   at: string;
+  // The settings page that lifts what stopped the survey, where this
+  // system has one (location access on Windows 11 24H2 and later).
+  settings?: SettingsPage;
 }
 
 export type WiFiTuningState = "applying" | "on" | "partial" | "failed" | "off";
@@ -441,13 +448,21 @@ export interface VerdictCheck {
   facts?: string[] | null;
 }
 
+// A measurement that would make the verdict surer (diag.Suggestion).
+export type NextStepId = "bloat" | "trace" | "measure";
+export interface NextStep {
+  id: NextStepId;
+  text: string;
+}
+
 export interface Diagnosis {
   at: string;
   verdict: Verdict;
   checks: VerdictCheck[] | null;
   link: string;
   interface: string;
-  next?: { id: "bloat" | "trace" | "measure"; text: string }[] | null;
+  // What to run for a surer verdict: one step per check left unmeasured.
+  next?: NextStep[] | null;
   // The route from this PC to the game server, part by part.
   segments?: RouteSegment[] | null;
 }
