@@ -169,6 +169,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   as a boost: a stall during an analysis no longer reports the replies it
   held up as loss, so the analysis no longer seeds a boost with every
   route down and starts it in fallback (#218).
+  never stops stalling; a PC that is only busy is not stalled (#214). A
+  route whose only replies came during a stall shows its ping and jitter
+  as "—" (unknown) instead of 0 ms, and is ranked after routes with a
+  measured ping.
 - A boost no longer falls back to the direct route for a second right after
   it starts when the PC is busy: a route in use is judged on what its
   probes said, so one whose first probes are still in flight (or not sent

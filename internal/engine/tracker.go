@@ -7,6 +7,13 @@ import (
 )
 
 // Stats is what the UI shows for one path (or for the combined result).
+//
+// Up (the path answers) and the round trip are separate facts: a reply
+// whose round trip spans a process stall proves the path works but says
+// nothing about its latency, so it counts for Up and Loss and not for
+// Samples. RTT, Server and Jitter are averages over Samples and mean nothing
+// when Samples is 0, Up or not: consumers must show them as unknown then,
+// never as 0 ms (RTTKnown).
 type Stats struct {
 	RTT     float64 `json:"rtt_ms"` // includes Server when the egress relay measured it
 	Server  float64 `json:"server_ms"`
@@ -16,10 +23,15 @@ type Stats struct {
 	Samples int     `json:"samples"`
 }
 
+// RTTKnown reports whether RTT and Jitter rest on at least one measured
+// round trip.
+func (s Stats) RTTKnown() bool { return s.Samples > 0 }
+
 // Score ranks paths: lower is better. Loss and jitter are weighted heavily
 // because they are what players actually feel as lag spikes.
 func (s Stats) Score() float64 {
-	if !s.Up || s.Samples == 0 {
+	if !s.Up || !s.RTTKnown() {
+		// Unknown is not fast: RTT 0 here was never measured.
 		return math.Inf(1)
 	}
 	return s.RTT + 3*s.Jitter + 8*s.Loss
@@ -28,7 +40,9 @@ func (s Stats) Score() float64 {
 // measured reports whether s rests on at least one probe with an outcome: a
 // reply, or none within probeTimeout. Probes still in flight count as
 // neither, so until then Up is false without anything having been lost.
-func (s Stats) measured() bool { return s.Samples > 0 || s.Loss > 0 }
+// Up counts too: a reply that spanned a stall is an outcome even though it
+// is no sample, and a path in use that answered keeps its place.
+func (s Stats) measured() bool { return s.Samples > 0 || s.Loss > 0 || s.Up }
 
 const (
 	ringSize     = 128

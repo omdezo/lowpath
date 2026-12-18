@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -115,5 +116,30 @@ func TestTrackerRTTAroundAStall(t *testing.T) {
 	s := tr.stats(resume.Add(1200 * time.Millisecond))
 	if s.Loss != 0 || !s.Up || s.Samples != 1 || s.RTT != 20 {
 		t.Errorf("stats = %+v, want one 20 ms sample and no loss", s)
+	}
+}
+
+// When every reply in the window spans a stall the path is up, but its
+// round trip is unknown: no sample, and RTT 0 must not rank as the best
+// route (#217 review).
+func TestTrackerEveryReplySpansAStall(t *testing.T) {
+	base := time.Unix(1_700_000_000, 0)
+	at := func(n int) time.Time { return base.Add(time.Duration(n) * time.Millisecond) }
+	c := &awakeClock{}
+	beats(c, base, 0, 101*time.Millisecond) // last beat at 100 ms
+	c.beat(at(1600))                        // stalled [100 ms, 1.6 s + settle)
+	tr := tracker{awake: c}
+	seq := tr.send(at(100))
+	tr.recv(seq, at(1601)) // queued during the stall, read on resume
+	s := tr.stats(at(1610))
+	if !s.Up || s.Loss != 0 || s.Samples != 0 || s.RTTKnown() {
+		t.Fatalf("stats = %+v, want up with no loss and no RTT sample", s)
+	}
+	if !s.measured() {
+		t.Errorf("measured() = false: the reply is an outcome")
+	}
+	known := Stats{RTT: 300, Jitter: 20, Loss: 10, Up: true, Samples: 5}
+	if !math.IsInf(s.Score(), 1) || s.Score() <= known.Score() {
+		t.Errorf("score = %v, want it ranked after any measured path (%v)", s.Score(), known.Score())
 	}
 }
