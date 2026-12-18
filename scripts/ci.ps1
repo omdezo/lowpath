@@ -193,8 +193,22 @@ function Remove-OldUIBuild {
         if (-not (Test-Path -LiteralPath $path)) { continue }
         $tracked = git -C $uiDist ls-files -- $name 2>$null
         if ($LASTEXITCODE -ne 0 -or $tracked) { continue }
-        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
-        Write-Host "Removed ui\dist\${name}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
+        # Never Remove-Item -Recurse here: in Windows PowerShell 5.1 it
+        # follows a junction or directory symlink and deletes what it points
+        # to, outside the repo. A link (ReparsePoint) is deleted on its own,
+        # without recursing; a real folder goes with .NET's recursive delete,
+        # which removes a link inside it without recursing through it either.
+        # Method errors don't stop the script under 'Continue', hence the
+        # try/catch: a failed removal must throw, not be reported as done.
+        try {
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            $link = ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+            if ($link -or $item -isnot [IO.DirectoryInfo]) { $item.Delete() } else { $item.Delete($true) }
+        } catch {
+            throw "Could not remove ui\dist\${name}: $_"
+        }
+        $what = if ($link) { ' (a link: only the link, not what it points to)' } else { '' }
+        Write-Host "Removed ui\dist\${name}${what}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
     }
 }
 

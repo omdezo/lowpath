@@ -42,6 +42,8 @@ remove_old_ui_build() {
     [ -e "$path" ] || continue
     tracked=$(git ls-files -- "$path") || continue
     [ -z "$tracked" ] || continue
+    # rm -rf on a symlink removes the link only; it doesn't follow it (the
+    # .ps1 scripts take care to do the same for junctions and symlinks).
     rm -rf -- "$path"
     echo "Removed $path: output of a UI build from before ui/dist/app, embedded but never served."
   done
