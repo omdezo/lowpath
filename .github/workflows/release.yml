@@ -1,0 +1,99 @@
+name: Release
+
+# Builds the programs for a version tag from source and attaches them to a
+# draft GitHub release, so players can download Lowpath instead of building
+# it (#242). It runs only when someone pushes a v* tag or starts it by hand
+# for an existing tag; ordinary pushes and pull requests never spend Actions
+# minutes. The release stays a draft until a maintainer publishes it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. v0.3.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # The tag must name the version the programs report, so a download
+      # never says it is a different version than its release.
+      - name: Check the tag against the app's version
+        run: |
+          version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/app/server.go)
+          if [ "v$version" != "$TAG" ]; then
+            echo "Tag $TAG doesn't match internal/app/server.go Version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # A release must carry the real UI, never the placeholder page that
+      # says how to build it (#172: -tags release refuses to compile
+      # without it once that lands; until then this check does).
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          test -f dist/app/index.html
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p dist bin
+          b() { go build -tags release -trimpath -ldflags "${LDFLAGS:--s -w}" "$@"; }
+          GOOS=windows GOARCH=amd64 LDFLAGS="-H windowsgui -s -w" b -o dist/Lowpath.exe ./cmd/lowpath
+          GOOS=windows GOARCH=amd64 b -o dist/lowpathsvc.exe ./cmd/lowpathsvc
+          GOOS=windows GOARCH=amd64 b -o dist/lpcheck.exe ./cmd/lpcheck
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch b -o dist/lowpath-linux-$arch ./cmd/lowpath
+            GOOS=linux GOARCH=$arch b -o dist/relay-linux-$arch ./cmd/relay
+            GOOS=darwin GOARCH=$arch b -o bin/lowpath-darwin-$arch ./cmd/lowpath
+          done
+          go run ./scripts/macapp -out dist/Lowpath-macos.zip -version "$VERSION" bin/lowpath-darwin-arm64 bin/lowpath-darwin-amd64
+          (cd dist && zip -qr Lowpath-windows-amd64.zip Lowpath.exe lowpathsvc.exe lpcheck.exe)
+          (cd deploy && zip -qr ../dist/lowpath-relay-deploy.zip .)
+          (cd dist && sha256sum Lowpath-windows-amd64.zip Lowpath-macos.zip lowpath-linux-* relay-linux-* lowpath-relay-deploy.zip > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      # The programs are not code-signed yet (#86): Windows SmartScreen and
+      # macOS Gatekeeper warn on first start. The draft's notes say so.
+      - name: Attach to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          files="Lowpath-windows-amd64.zip Lowpath-macos.zip lowpath-linux-amd64 lowpath-linux-arm64 relay-linux-amd64 relay-linux-arm64 lowpath-relay-deploy.zip SHA256SUMS"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes="Built from $TAG by the Release workflow ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). The programs are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper warn on first start. Check downloads against SHA256SUMS. See CHANGELOG.md for what changed."
+            gh release create "$TAG" --draft --verify-tag --title "Lowpath $VERSION" --notes "$notes"
+          fi
+          gh release upload "$TAG" $files --clobber

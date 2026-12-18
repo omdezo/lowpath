@@ -9,6 +9,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- Release downloads: pushing a version tag builds Lowpath for Windows,
+  Linux and macOS, plus the relays, from source on GitHub Actions and
+  attaches them with checksums to a draft release, so players no longer
+  have to build it themselves (#242).
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and

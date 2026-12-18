@@ -36,6 +36,19 @@ Outputs:
 | `bin\lowpath.exe` | Console build of the app, for debugging |
 | `bin\lowpathsvc.exe` | The service, for the end-to-end test |
 
+### Release downloads
+
+Pushing a `v*` tag (or starting the **Release** workflow by hand for an
+existing tag) builds the same programs from source on GitHub Actions,
+with `-tags release`, and attaches them to a **draft** release for a
+maintainer to check and publish:
+`Lowpath-windows-amd64.zip` (Lowpath.exe, lowpathsvc.exe, lpcheck.exe),
+`Lowpath-macos.zip`, `lowpath-linux-amd64`/`-arm64`,
+`relay-linux-amd64`/`-arm64`, `lowpath-relay-deploy.zip` and
+`SHA256SUMS`. The tag must match `Version` in `internal/app/server.go`,
+or the workflow stops. The programs aren't code-signed yet (#86), so
+SmartScreen and Gatekeeper warn on first start.
+
 ## Running while developing
 
 ```powershell
