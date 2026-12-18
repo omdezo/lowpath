@@ -7,6 +7,13 @@ import (
 )
 
 // Stats is what the UI shows for one path (or for the combined result).
+//
+// Up (the path answers) and the round trip are separate facts: a reply
+// whose round trip spans a process stall proves the path works but says
+// nothing about its latency, so it counts for Up and Loss and not for
+// Samples. RTT, Server and Jitter are averages over Samples and mean nothing
+// when Samples is 0, Up or not: consumers must show them as unknown then,
+// never as 0 ms (RTTKnown).
 type Stats struct {
 	RTT     float64 `json:"rtt_ms"` // includes Server when the egress relay measured it
 	Server  float64 `json:"server_ms"`
@@ -16,10 +23,15 @@ type Stats struct {
 	Samples int     `json:"samples"`
 }
 
+// RTTKnown reports whether RTT and Jitter rest on at least one measured
+// round trip.
+func (s Stats) RTTKnown() bool { return s.Samples > 0 }
+
 // Score ranks paths: lower is better. Loss and jitter are weighted heavily
 // because they are what players actually feel as lag spikes.
 func (s Stats) Score() float64 {
-	if !s.Up || s.Samples == 0 {
+	if !s.Up || !s.RTTKnown() {
+		// Unknown is not fast: RTT 0 here was never measured.
 		return math.Inf(1)
 	}
 	return s.RTT + 3*s.Jitter + 8*s.Loss
@@ -28,7 +40,9 @@ func (s Stats) Score() float64 {
 // measured reports whether s rests on at least one probe with an outcome: a
 // reply, or none within probeTimeout. Probes still in flight count as
 // neither, so until then Up is false without anything having been lost.
-func (s Stats) measured() bool { return s.Samples > 0 || s.Loss > 0 }
+// Up counts too: a reply that spanned a stall is an outcome even though it
+// is no sample, and a path in use that answered keeps its place.
+func (s Stats) measured() bool { return s.Samples > 0 || s.Loss > 0 || s.Up }
 
 const (
 	ringSize     = 128
@@ -50,6 +64,9 @@ type tracker struct {
 	mu   sync.Mutex
 	ring [ringSize]rec
 	next uint32
+	// awake times probes out on the time the engine could read their
+	// replies, not on wall time; nil: wall time. Set before the first probe.
+	awake *awakeClock
 }
 
 func (t *tracker) send(now time.Time) uint32 {
@@ -128,21 +145,29 @@ func (t *tracker) statsN(now time.Time, window int) Stats {
 		if !r.valid || r.seq != t.next-uint32(i) {
 			break
 		}
-		if !r.got && now.Sub(r.sent) < probeTimeout {
-			continue // still in flight, don't count it yet
+		if !r.got && t.awake.age(r.sent, now) < probeTimeout {
+			// Still in flight, or its reply may be among those queued while
+			// the engine stalled: don't count it yet.
+			continue
 		}
 		sent++
-		if r.got {
-			rtts = append(rtts, float64(r.rtt)/float64(time.Millisecond))
-			if r.leg >= 0 {
-				legSum += float64(r.leg) / float64(time.Millisecond)
-				legs++
-			}
-			if r.sent.After(lastGot) {
-				lastGot = r.sent
-			}
-		} else {
+		if !r.got {
 			lost++
+			continue
+		}
+		if r.sent.After(lastGot) {
+			lastGot = r.sent
+		}
+		if t.awake.stalled(r.sent, r.readAt()) >= stallMin {
+			// Delivered, but its round trip spans a stall: it says how long
+			// the engine stalled, not how slow the path is. (A reply sent
+			// and read within a stall's settle time is a real sample.)
+			continue
+		}
+		rtts = append(rtts, float64(r.rtt)/float64(time.Millisecond))
+		if r.leg >= 0 {
+			legSum += float64(r.leg) / float64(time.Millisecond)
+			legs++
 		}
 	}
 	s := Stats{Samples: len(rtts)}
@@ -164,6 +189,16 @@ func (t *tracker) statsN(now time.Time, window int) Stats {
 		}
 		s.Jitter = math.Sqrt(sq / float64(len(rtts)))
 	}
-	s.Up = !lastGot.IsZero() && now.Sub(lastGot) < probeTimeout+2*time.Second
+	s.Up = !lastGot.IsZero() && t.awake.age(lastGot, now) < probeTimeout+2*time.Second
 	return s
+}
+
+// readAt is about when the reply was read: the round trip without the
+// relay's leg to the server, which the relay measured on its own clock.
+func (r rec) readAt() time.Time {
+	at := r.sent.Add(r.rtt)
+	if r.leg > 0 {
+		at = at.Add(-r.leg)
+	}
+	return at
 }

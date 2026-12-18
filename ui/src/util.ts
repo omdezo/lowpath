@@ -2,8 +2,15 @@ import type { Stats } from "./types";
 
 export type Quality = "good" | "warn" | "bad";
 
+// Whether rtt_ms and jitter_ms were measured. A path can be up on replies
+// whose round trips spanned a stall of the PC, which say nothing about its
+// latency: then samples is 0 and the 0 ms in rtt_ms was never measured.
+export function rttKnown(s?: Stats | null): s is Stats {
+  return !!s && s.up && s.samples > 0;
+}
+
 export function quality(s?: Stats | null): Quality {
-  if (!s || !s.up || s.samples === 0) return "bad";
+  if (!rttKnown(s)) return "bad";
   if (s.loss_pct >= 3 || s.jitter_ms >= 12 || s.rtt_ms >= 160) return "bad";
   if (s.loss_pct >= 1 || s.jitter_ms >= 5 || s.rtt_ms >= 90) return "warn";
   return "good";
@@ -11,7 +18,7 @@ export function quality(s?: Stats | null): Quality {
 
 // Same ranking as the engine (internal/engine/tracker.go Score).
 export function score(s?: Stats): number {
-  if (!s || !s.up || s.samples === 0) return Infinity;
+  if (!rttKnown(s)) return Infinity;
   return s.rtt_ms + 3 * s.jitter_ms + 8 * s.loss_pct;
 }
 
