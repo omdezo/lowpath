@@ -345,3 +345,38 @@ func TestSelectionThroughAStall(t *testing.T) {
 		})
 	}
 }
+
+// A path in use whose only replies span a stall has answered, so it keeps
+// its place; its unknown round trip is not a 0 ms one, so with auto-switch
+// a path with a measured round trip ranks ahead of it (#217 review).
+func TestSelectionRTTUnknownAfterAStall(t *testing.T) {
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+	for _, tc := range []struct {
+		autoSwitch bool
+		want       []string
+	}{
+		{false, []string{"a"}},
+		{true, []string{"b"}},
+	} {
+		start := time.Unix(1_700_000_000, 0)
+		at := func(d time.Duration) time.Time { return start.Add(d) }
+		e := selectionEngine(start, Config{DupLevel: 1, AutoSwitch: tc.autoSwitch})
+		e.watchStalls()
+		e.choose(start, nil) // trusts every path: a carries the game
+		beats(e.awake, start, 0, ms(101))
+		a, b := e.paths[0].probes.send(at(ms(100))), e.paths[1].probes.send(at(ms(100)))
+		e.awake.beat(at(ms(1600))) // stalled from 100 ms to 1.6 s
+		e.paths[0].probes.recv(a, at(ms(1601)))
+		e.paths[1].probes.recv(b, at(ms(1601)))
+		fresh := e.paths[1].probes.send(at(ms(1602)))
+		e.paths[1].probes.recv(fresh, at(ms(1605))) // a real 3 ms sample
+		e.awake.beat(at(ms(1610)))
+		e.choose(at(ms(1610)), nil)
+		if r := e.routing.Load(); r.fallback {
+			t.Fatalf("auto-switch %v: fell back (events %+v)", tc.autoSwitch, e.events)
+		}
+		if got := activeSet(e); !slices.Equal(got, tc.want) {
+			t.Errorf("auto-switch %v: active %v, want %v (events %+v)", tc.autoSwitch, got, tc.want, e.events)
+		}
+	}
+}

@@ -723,7 +723,7 @@ func (s *Server) handleMapping(w http.ResponseWriter, r *http.Request) {
 	m := &mappingResult{At: time.Now(), Relays: len(specs), Loaded: loaded}
 	for _, p := range specs {
 		st := res.Paths[p.ID]
-		if st.Up && (m.Best == "" || st.RTT < m.BestMS) {
+		if st.Up && st.RTTKnown() && (m.Best == "" || st.RTT < m.BestMS) {
 			m.Best, m.BestMS = p.Label, st.RTT
 		}
 	}

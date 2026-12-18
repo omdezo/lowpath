@@ -164,7 +164,10 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   for the queued replies to be read, out of a probe's 1 s timeout and the
   start grace. Dead routes still fall back, as soon as the engine has run
   long enough to know, and at most 3 s later than before on a PC that
-  never stops stalling; a PC that is only busy is not stalled (#214).
+  never stops stalling; a PC that is only busy is not stalled (#214). A
+  route whose only replies came during a stall shows its ping and jitter
+  as "—" (unknown) instead of 0 ms, and is ranked after routes with a
+  measured ping.
 - A boost no longer falls back to the direct route for a second right after
   it starts when the PC is busy: a route in use is judged on what its
   probes said, so one whose first probes are still in flight (or not sent
