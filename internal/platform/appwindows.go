@@ -2,9 +2,13 @@ package platform
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -304,6 +308,12 @@ func writeIcon(dir string, png []byte) string {
 
 // chromiumKind is the app-mode window of the browser locate finds; locate
 // also says under which folder the run's profile goes.
+//
+// Unlike the WebKit helpers, a browser takes the URL it opens on its
+// command line, which every user on the machine can read (/proc/<pid>/
+// cmdline, ps). So the window opens a launch page instead (see
+// writeLaunchPage): a file only this user can read, which sends the window
+// on to the launch link.
 func chromiumKind(locate func() (path, profileBase string, err error)) windowKind {
 	var app *chromiumApp
 	return windowKind{
@@ -316,7 +326,12 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 				}
 				app = &chromiumApp{path: path, profile: runProfile(base)}
 			}
-			return app.command(url), nil
+			page, err := writeLaunchPage(app.profile, url)
+			if err != nil {
+				return command{}, fmt.Errorf("launch page: %w", err)
+			}
+			time.AfterFunc(launchPageLife, func() { os.Remove(page) })
+			return app.command(fileURL(page)), nil
 		},
 		cleanup: func() {
 			if app != nil {
@@ -325,4 +340,49 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 			}
 		},
 	}
+}
+
+// launchPageLife is how long a launch page stays for the browser to load
+// it; the window's profile, pages and all, goes when the window closes.
+var launchPageLife = time.Minute
+
+// writeLaunchPage writes a page into dir that sends the browser on to url,
+// the one-time launch link, and returns its path. dir is made (or checked
+// to be) a folder of this user's that nobody else can open, and the page
+// is a new file only this user can read: O_EXCL never follows a symlink or
+// opens a file someone put there first. The page replaces itself in the
+// history, so going back doesn't land on it.
+func writeLaunchPage(dir, url string) (string, error) {
+	if err := privateDir(dir); err != nil {
+		return "", err
+	}
+	target, err := json.Marshal(url) // escapes <, > and &: safe in a script
+	if err != nil {
+		return "", err
+	}
+	var name [16]byte
+	rand.Read(name[:])
+	path := filepath.Join(dir, "launch-"+hex.EncodeToString(name[:])+".html")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = fmt.Fprintf(f, "<!doctype html><meta charset=\"utf-8\"><title>Lowpath</title><script>location.replace(%s)</script>\n", target)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}
+
+// fileURL is the file: URL of the absolute path p.
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/... on Windows
+	}
+	return (&neturl.URL{Scheme: "file", Path: p}).String()
 }

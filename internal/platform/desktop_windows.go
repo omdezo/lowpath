@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"runtime"
 	"sync"
@@ -188,4 +189,20 @@ func processAlive(pid int) bool {
 	var code uint32
 	const stillActive = 259
 	return windows.GetExitCodeProcess(h, &code) == nil && code == stillActive
+}
+
+// privateDir makes dir. A folder under the user's profile is theirs alone
+// by its inherited permissions; it only must not be a link to elsewhere.
+func privateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("platform: %s isn't a folder", dir)
+	}
+	return nil
 }
