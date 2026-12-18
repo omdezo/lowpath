@@ -243,7 +243,11 @@ go test ./...
   kinds that fail at start (the next one opens), close, hang on quit
   (killed after SIGTERM) or are opened again by a second start; the
   WebKitGTK, Chromium (snap and not) and WKWebView commands, with the
-  launch link only in the environment; the app menu entry and its Exec
+  launch link only in the environment or, for Chromium, in a 0600 launch
+  page that goes after a minute, and never on any command line started
+  for a first window or a second start; launch pages that refuse
+  symlinks, planted files and another user's folder (with a warning and
+  the next kind), and escape the link; the app menu entry and its Exec
   quoting; the polkit prompt dismissed, refused, failing or leaving no
   capabilities, `nosuid` and read-only filesystems; the macOS
   administrator prompt and its quoting; log folders; `Lowpath.app` as a

@@ -144,6 +144,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   (AS64496–AS64511) and neutral example networks and locations (#131).
 
 ### Fixed
+- The Chromium app window on Linux and macOS no longer gets the one-time
+  launch link on its command line, which other users of the computer can
+  read (`ps`, `/proc`) and could race to sign in with. It opens a launch
+  page instead, a file only the user can read in the window's own
+  profile folder, which sends it on to the link; the page is removed after
+  a minute and with the profile when the window closes (#166).
 - A boost no longer falls back to the direct route for a second right after
   it starts when the PC is busy: a route in use is judged on what its
   probes said, so one whose first probes are still in flight (or not sent

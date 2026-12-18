@@ -2,9 +2,14 @@ package platform
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,6 +71,9 @@ func (w *AppWindows) RunWindow(ctx context.Context, url string) error {
 		k := &w.kinds[i]
 		c, err := k.command(url)
 		if err != nil {
+			if errors.Is(err, errNoLaunchPage) {
+				w.log.Warn("the window can't be opened safely; trying the next kind", "kind", k.name, "err", err)
+			}
 			tried = append(tried, k.name+": "+err.Error())
 			continue
 		}
@@ -304,6 +312,12 @@ func writeIcon(dir string, png []byte) string {
 
 // chromiumKind is the app-mode window of the browser locate finds; locate
 // also says under which folder the run's profile goes.
+//
+// Unlike the WebKit helpers, a browser takes the URL it opens on its
+// command line, which every user on the machine can read (/proc/<pid>/
+// cmdline, ps). So the window opens a launch page instead (see
+// writeLaunchPage): a file only this user can read, which sends the window
+// on to the launch link.
 func chromiumKind(locate func() (path, profileBase string, err error)) windowKind {
 	var app *chromiumApp
 	return windowKind{
@@ -316,7 +330,12 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 				}
 				app = &chromiumApp{path: path, profile: runProfile(base)}
 			}
-			return app.command(url), nil
+			page, err := writeLaunchPage(app.profile, url)
+			if err != nil {
+				return command{}, fmt.Errorf("%w: %w", errNoLaunchPage, err)
+			}
+			expireLaunchPage(launchPageLife, func() { os.Remove(page) })
+			return app.command(fileURL(page)), nil
 		},
 		cleanup: func() {
 			if app != nil {
@@ -325,4 +344,79 @@ func chromiumKind(locate func() (path, profileBase string, err error)) windowKin
 			}
 		},
 	}
+}
+
+// errNoLaunchPage is a Chromium window that can't open because its launch
+// page can't be written safely (say, its folder belongs to someone else).
+var errNoLaunchPage = errors.New("no launch page")
+
+// launchPageLife is how long a launch page stays for the browser to load
+// it; the window's profile, pages and all, goes when the window closes.
+const launchPageLife = time.Minute
+
+// expireLaunchPage runs remove after d; tests replace it to remove pages
+// when they choose.
+var expireLaunchPage = func(d time.Duration, remove func()) { time.AfterFunc(d, remove) }
+
+// launchPageName is a new launch page's file name; tests replace it.
+var launchPageName = func() string {
+	var b [16]byte
+	rand.Read(b[:])
+	return "launch-" + hex.EncodeToString(b[:]) + ".html"
+}
+
+// writeLaunchPage writes a page into dir that sends the browser on to url,
+// the one-time launch link, and returns its path. The folder is opened
+// once, and what was opened is checked (privateRoot: a folder of this
+// user's that nobody else can open) and written in, so swapping the path
+// in between changes nothing. The page is a new file only this user can
+// read: O_EXCL never follows a symlink or opens a file someone put there
+// first. The page replaces itself in the history, so going back doesn't
+// land on it.
+func writeLaunchPage(dir, url string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	// A quick refusal of a symlinked folder; the check that counts is the
+	// one on the opened folder below.
+	if fi, err := os.Lstat(dir); err != nil {
+		return "", err
+	} else if !fi.IsDir() {
+		return "", fmt.Errorf("%s isn't a folder", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := privateRoot(root, dir); err != nil {
+		return "", err
+	}
+	target, err := json.Marshal(url) // escapes <, > and &: safe in a script
+	if err != nil {
+		return "", err
+	}
+	name := launchPageName()
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = fmt.Fprintf(f, "<!doctype html><meta charset=\"utf-8\"><title>Lowpath</title><script>location.replace(%s)</script>\n", target)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		root.Remove(name)
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// fileURL is the file: URL of the absolute path p.
+func fileURL(p string) string {
+	p = filepath.ToSlash(p)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/... on Windows
+	}
+	return (&neturl.URL{Scheme: "file", Path: p}).String()
 }

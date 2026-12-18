@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"runtime"
 	"sync"
@@ -188,4 +189,17 @@ func processAlive(pid int) bool {
 	var code uint32
 	const stillActive = 259
 	return windows.GetExitCodeProcess(h, &code) == nil && code == stillActive
+}
+
+// privateRoot checks that root, the opened folder at dir, is a folder. One
+// under the user's profile is theirs alone by its inherited permissions.
+func privateRoot(root *os.Root, dir string) error {
+	fi, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("platform: %s isn't a folder", dir)
+	}
+	return nil
 }

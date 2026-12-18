@@ -184,8 +184,29 @@ type Instance interface {
 Window programs are child processes, so the app stays cgo-free and builds
 for every OS from any OS. A window kind whose program exits with an error
 within 2.5 s didn't open (no display, no toolkit) and the next is tried.
-The launch link reaches the WebKit helpers in their environment, which other
-users can't read, unlike a command line. When the last window closes,
+The launch link never goes on a window program's command line, which every
+user of the computer can read (`ps`, `/proc/<pid>/cmdline`) and could race
+to sign in with. The WebKit helpers get it in their environment, which
+only the same user can read. A browser only takes the address it opens on
+its command line, so the Chromium kind opens a launch page instead
+(`writeLaunchPage`): a new file (`O_EXCL`, which never follows a symlink or
+opens a file put there first), mode 0600, in the run's profile folder. The
+folder is opened once (`os.OpenRoot`); the opened folder is checked to be
+this user's and mode 0700, and the page is created through it, so swapping
+the path in between changes nothing. When no page can be written safely
+(the folder belongs to someone else, say under the temporary-folder
+fallback), a warning is logged and the next kind is tried.
+Its script replaces it with the launch link, so the token sits only in the
+page and in a throwaway profile nobody else can open. The page is removed
+after a minute and with the profile when the window closes; the token
+itself works once (`/api/session` burns it, and the HttpOnly session cookie
+works for the window's API calls even though a `file:` page started the
+navigation). A second start writes a page of its own for the fresh link.
+On Windows the WebView2 window navigates in-process and nothing is put on
+a command line. The default-browser fallback (`xdg-open`, `open`,
+`rundll32` on Windows) still passes the link as an argument, because the
+user's own browser may not be able to read the window's profile folder (a
+snap Firefox can't read `~/.cache`). When the last window closes,
 `RunWindow` returns and the app stops the session (capture off) before it
 exits; quitting the app sends the windows SIGTERM, then kills one that hangs
 after 3 s. SIGHUP (the terminal or session going away) stops the app like
