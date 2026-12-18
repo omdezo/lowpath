@@ -18,10 +18,12 @@ export function Diagnostics({
   onError,
   wifiTuning,
   traceRequest,
+  onTraceApplied,
 }: {
   onError: (msg: string, title?: string) => void;
   wifiTuning: boolean;
   traceRequest?: TraceRequest | null;
+  onTraceApplied?: () => void;
 }) {
   return (
     <>
@@ -33,7 +35,7 @@ export function Diagnostics({
       <GatewayCard />
       <WiFiCard tuningEnabled={wifiTuning} />
       <BloatTest onError={onError} />
-      <RouteTrace onError={onError} request={traceRequest} />
+      <RouteTrace onError={onError} request={traceRequest} onApplied={onTraceApplied} />
     </>
   );
 }

@@ -44,6 +44,9 @@ export function App() {
     setTraceRequest(r);
     setShowSettings("diagnostics");
   }, []);
+  // The trace card picked it: kept here, not in the card, which unmounts on
+  // a tab switch and would pick it (and take the focus) again.
+  const traceApplied = useCallback(() => setTraceRequest((r) => (r && !r.applied ? { ...r, applied: true } : r)), []);
   const [showAddGame, setShowAddGame] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   // The fail-open notice the user closed (by its time): hidden here at once,
@@ -400,6 +403,7 @@ export function App() {
           }}
           onError={onError}
           traceRequest={traceRequest}
+          onTraceApplied={traceApplied}
         />
       )}
       {showAddGame && <AddGameModal games={games} onAdded={onGameAdded} onClose={() => setShowAddGame(false)} />}

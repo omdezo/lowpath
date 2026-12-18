@@ -26,10 +26,11 @@ interface Props {
   onError: (msg: string, title?: string) => void;
   // traceRequest: a game page asked to trace one of its servers (Diagnostics).
   traceRequest?: TraceRequest | null;
+  onTraceApplied?: () => void;
 }
 
 export function SettingsModal(props: Props) {
-  const { initialTab, settings, relays, platform, version, demo, onChange, onRelaysChanged, onRemap, onClose, onError, traceRequest } = props;
+  const { initialTab, settings, relays, platform, version, demo, onChange, onRelaysChanged, onRemap, onClose, onError, traceRequest, onTraceApplied } = props;
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? "network");
   const [saved, setSaved] = useState(false);
 
@@ -166,7 +167,7 @@ export function SettingsModal(props: Props) {
 
           {tab === "relays" && <RelaysPane relays={relays} settings={settings} onSettings={set} onRelaysChanged={onRelaysChanged} />}
 
-          {tab === "diagnostics" && <Diagnostics onError={onError} wifiTuning={settings.wifi_tuning ?? true} traceRequest={traceRequest} />}
+          {tab === "diagnostics" && <Diagnostics onError={onError} wifiTuning={settings.wifi_tuning ?? true} traceRequest={traceRequest} onTraceApplied={onTraceApplied} />}
 
           {tab === "optimization" && (
             <>

@@ -16,11 +16,13 @@ interface Props {
   onError: (msg: string, title?: string) => void;
   // request: a game page asked to trace one of its servers. The card picks
   // it, brings itself into view and puts the keyboard on Start trace; it
-  // doesn't start the trace, which takes minutes.
+  // doesn't start the trace, which takes minutes. onApplied: it did, once
+  // (request.applied from then on).
   request?: TraceRequest | null;
+  onApplied?: () => void;
 }
 
-export function RouteTrace({ onError, request }: Props) {
+export function RouteTrace({ onError, request, onApplied }: Props) {
   const [st, setSt] = useState<TraceStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [targetId, setTargetId] = useState("");
@@ -50,9 +52,10 @@ export function RouteTrace({ onError, request }: Props) {
     };
   }, [poll]);
 
-  // A requested POP isn't among the server's suggestions (a game lists
-  // dozens): it is offered as one more target, under the name the game page
-  // showed, and the server looks it up by id when the trace starts.
+  // A requested POP or current server isn't among the service's suggestions
+  // (a game lists dozens of POPs): it is offered as one more target, under
+  // the name the game page showed, and the service checks the id when the
+  // trace starts.
   const targets = useMemo(() => {
     const ts = st?.targets ?? [];
     if (!request || ts.some((t) => t.id === request.targetId)) return ts;
@@ -60,19 +63,19 @@ export function RouteTrace({ onError, request }: Props) {
   }, [st?.targets, request]);
   const section = useRef<HTMLElement>(null);
   const startBtn = useRef<HTMLButtonElement>(null);
-  const applied = useRef<TraceRequest | null>(null);
   useEffect(() => {
-    // Once per request, when the card knows its targets; a running trace
-    // isn't interrupted, and its result stays on screen.
-    if (!request || applied.current === request || !st || st.running) return;
-    applied.current = request;
+    // Once per request, when the card knows its targets. A running trace
+    // isn't interrupted: the target is picked for the next one, and the
+    // keyboard stays where it is (Stop shows instead of Start).
+    if (!request || request.applied || !st) return;
+    onApplied?.();
     setTargetId(request.targetId);
     setMode("icmp");
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     section.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     // After the render that enables the button for the new target.
     window.setTimeout(() => startBtn.current?.focus({ preventScroll: true }), 0);
-  }, [request, st]);
+  }, [request, st, onApplied]);
   // Default to the first relay (the route games take with Lowpath), else
   // whatever comes first.
   const chosen: TraceTarget | undefined = targets.find((t) => t.id === targetId) ?? (targetId === OTHER ? undefined : targets[0]);
