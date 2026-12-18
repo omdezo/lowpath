@@ -46,7 +46,9 @@ maintainer to check and publish:
 `Lowpath-macos.zip`, `lowpath-linux-amd64`/`-arm64`,
 `relay-linux-amd64`/`-arm64`, `lowpath-relay-deploy.zip` and
 `SHA256SUMS`. The tag must match `Version` in `internal/app/server.go`,
-or the workflow stops. The programs aren't code-signed yet (#86), so
+or the workflow stops. The build job has only read access and keeps no
+credentials; a separate job with write access attaches the files, and
+only to a draft: it never replaces the files of a published release. The programs aren't code-signed yet (#86), so
 SmartScreen and Gatekeeper warn on first start.
 
 ## Running while developing
