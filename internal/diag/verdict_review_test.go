@@ -223,3 +223,51 @@ func TestVerdictOneLostLegPingDoesNotFlip(t *testing.T) {
 		}
 	}
 }
+
+// The relay reports the leg's loss and jitter each on its own: loss waits
+// for a full window and jitter for 20 replies in a row, so either can be
+// known without the other. The text leaves out what isn't known rather
+// than showing a dash for it.
+func TestServerLegHalfKnownText(t *testing.T) {
+	relay := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	for _, tc := range []struct {
+		name         string
+		loss, jitter *float64
+		fact, report string
+	}{
+		{"loss only", ptr(1.0), nil, "25 ms, losing 1.0% of its pings.", "relay to server 25 ms, 1.0% loss."},
+		{"jitter only", nil, ptr(1.5), "25 ms with 1.5 ms jitter (", "relay to server 25 ms, 1.5 ms jitter."},
+	} {
+		p := boostPath(PathStats{RTTMS: 30, Samples: 50}, relay, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = tc.loss, tc.jitter
+		ev := Evidence{At: vNow, Link: cableLink(), Boost: p}
+		d := diagnose(ev)
+		if f := strings.Join(check(t, d, ruleServer).Facts, " "); !strings.Contains(f, tc.fact) || strings.Contains(f, "—") {
+			t.Errorf("%s: facts %q, want %q", tc.name, f, tc.fact)
+		}
+		txt := strings.Join(strings.Fields(DiagnosisReport{Diagnosis: d, Evidence: ev}.Text()), " ")
+		if !strings.Contains(txt, tc.report) {
+			t.Errorf("%s: report %s, want %q", tc.name, txt, tc.report)
+		}
+	}
+
+	// The same when the leg is what the verdict blames.
+	for _, tc := range []struct {
+		name         string
+		loss, jitter *float64
+		want         string
+	}{
+		{"loss only", ptr(6.0), nil, "the relay's leg to the server loses 6.0%."},
+		{"jitter only", nil, ptr(15.0), "the relay's leg to the server has 15 ms jitter."},
+	} {
+		p := boostPath(PathStats{RTTMS: 30, Samples: 50}, relay, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = tc.loss, tc.jitter
+		d := diagnose(Evidence{Link: cableLink(), Boost: p})
+		if d.Verdict.ID != VerdictServer {
+			t.Fatalf("%s: verdict %s", tc.name, d.Verdict.ID)
+		}
+		if f := strings.Join(d.Verdict.Facts, " "); !strings.Contains(f, tc.want) || strings.Contains(f, "—") {
+			t.Errorf("%s: facts %q, want %q", tc.name, f, tc.want)
+		}
+	}
+}
