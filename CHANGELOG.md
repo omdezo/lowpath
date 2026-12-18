@@ -168,7 +168,9 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 - Analyze (and the startup route mapping) judges its probes the same way
   as a boost: a stall during an analysis no longer reports the replies it
   held up as loss, so the analysis no longer seeds a boost with every
-  route down and starts it in fallback (#218).
+  route down and starts it in fallback (#218). A route whose replies all
+  came during the stall is reported up with an unknown ping, and ranked
+  after the routes it measured, never as the fastest at 0 ms.
   never stops stalling; a PC that is only busy is not stalled (#214). A
   route whose only replies came during a stall shows its ping and jitter
   as "—" (unknown) instead of 0 ms, and is ranked after routes with a
