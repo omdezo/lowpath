@@ -61,6 +61,29 @@ function Invoke-WithEnv([hashtable]$Vars, [scriptblock]$Command) {
     }
 }
 
+# Remove-OldUIBuild deletes what UI builds wrote before they moved to
+# ui\dist\app (#173): ui\dist\assets and ui\dist\index.html. Nothing serves
+# them any more, but //go:embed all:dist still puts them in every binary.
+# Only what git doesn't track goes (a branch from before ui\dist\app tracks
+# ui\dist\index.html), and only in this repository's own work tree: outside
+# one (a source archive) nothing is removed. Only git's exit code decides: with
+# 'Stop', Windows PowerShell turns any line git writes to stderr into an error.
+function Remove-OldUIBuild {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $uiDist = Join-Path $root 'ui\dist'
+    $prefix = git -C $uiDist rev-parse --show-prefix 2>$null
+    if ($LASTEXITCODE -ne 0 -or "$prefix".Trim() -ne 'ui/dist/') { return }
+    foreach ($name in 'assets', 'index.html') {
+        $path = Join-Path $uiDist $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $tracked = git -C $uiDist ls-files -- $name 2>$null
+        if ($LASTEXITCODE -ne 0 -or $tracked) { continue }
+        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        Write-Host "Removed ui\dist\${name}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
+    }
+}
+
 Push-Location $root
 try {
     if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw 'Go is not installed (https://go.dev/dl/)' }
@@ -69,6 +92,7 @@ try {
     # npm run build writes ui\dist\app, which git ignores; without it the
     # programs embed the tracked ui\dist\placeholder page instead.
     $uiBuilt = Join-Path $root 'ui\dist\app\index.html'
+    Remove-OldUIBuild
     if ($SkipUI) {
         Write-Host '==> UI: skipped (-SkipUI), embedding the existing ui\dist\app' -ForegroundColor Yellow
     } else {

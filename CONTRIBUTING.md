@@ -41,9 +41,12 @@ output, and only edit the placeholder on purpose.
 
 A clone that built the UI before this layout has a rebuilt
 `ui/dist/index.html`, and git won't pull or switch branches over it: put it
-back first with `git restore ui/dist/index.html`. Then delete the old
-`ui/dist/assets` folder once: it is never served any more, but it is still
-embedded while it is there.
+back first with `git restore ui/dist/index.html`. The old build's
+`ui/dist/assets` folder, and a `ui/dist/index.html` git no longer tracks,
+are never served any more but are still embedded while they are there:
+`build.ps1` and the local CI's `ui` stage delete them, and say so. They
+never delete a file git tracks, and outside a git work tree they delete
+nothing.
 
 ## Pull request process
 

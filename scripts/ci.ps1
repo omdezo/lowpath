@@ -13,7 +13,9 @@
                 darwin/arm64, darwin/amd64 and windows/arm64; the whole module
                 (tests included) vets for linux and darwin
       ui        npm ci (when needed) + typecheck + production build to
-                ui\dist\app; fails if the build changed what git status shows
+                ui\dist\app; fails if the build changed what git status shows.
+                First removes the output of UI builds from before ui\dist\app
+                (ui\dist\assets, ui\dist\index.html) where git doesn't track it
       build     dist\Lowpath.exe, dist\lowpathsvc.exe and dist\lpcheck.exe
       e2e       end-to-end UI test (only with -E2E)
 
@@ -173,6 +175,29 @@ function Get-TreeState {
     return (@($lines) -join "`n")
 }
 
+# Remove-OldUIBuild deletes what UI builds wrote before they moved to
+# ui\dist\app (#173): ui\dist\assets and ui\dist\index.html. Nothing serves
+# them any more, but //go:embed all:dist still puts them in every binary.
+# Only what git doesn't track goes (a branch from before ui\dist\app tracks
+# ui\dist\index.html), and only in this repository's own work tree: outside
+# one (a source archive) nothing is removed. As in Get-TreeState, only git's
+# exit code decides, not what it writes to stderr.
+function Remove-OldUIBuild {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $ErrorActionPreference = 'Continue'
+    $uiDist = Join-Path $root 'ui\dist'
+    $prefix = git -C $uiDist rev-parse --show-prefix 2>$null
+    if ($LASTEXITCODE -ne 0 -or "$prefix".Trim() -ne 'ui/dist/') { return }
+    foreach ($name in 'assets', 'index.html') {
+        $path = Join-Path $uiDist $name
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $tracked = git -C $uiDist ls-files -- $name 2>$null
+        if ($LASTEXITCODE -ne 0 -or $tracked) { continue }
+        Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        Write-Host "Removed ui\dist\${name}: output of a UI build from before ui\dist\app, embedded but never served." -ForegroundColor Yellow
+    }
+}
+
 # With -Report, check up front that the result can be published, so a dirty
 # tree is caught before the run instead of after it.
 $reportTarget = if ($Report) { Get-ReportTarget } else { $null }
@@ -219,6 +244,7 @@ try {
         Invoke-Stage 'ui' {
             # The build must leave git status as it found it: its output goes
             # to ui\dist\app, which git ignores, never to a tracked file.
+            Remove-OldUIBuild
             $before = Get-TreeState
             Push-Location (Join-Path $root 'ui')
             try {

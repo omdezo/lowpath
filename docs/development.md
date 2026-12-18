@@ -20,7 +20,10 @@ ignores; the programs embed it from there through `ui.FS`. Until it exists
 (a fresh clone) they embed the tracked `ui\dist\placeholder\index.html`
 instead, so `go vet`/`go test` and Go builds work without Node.js, and the
 window shows a page that says how to build the UI; `lowpath` logs a warning
-then, and `build.ps1` warns too.
+then, and `build.ps1` warns too. `//go:embed all:dist` embeds everything in
+`ui\dist`, so `build.ps1` and the CI's `ui` stage first delete what UI
+builds wrote there before `ui\dist\app` (`assets\` and `index.html`, when
+git doesn't track them).
 
 Outputs:
 

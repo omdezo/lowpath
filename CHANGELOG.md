@@ -142,6 +142,11 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ### Changed
 - Test fixtures and docs use documentation addresses and AS numbers
   (AS64496–AS64511) and neutral example networks and locations (#131).
+- `build.ps1` and the `ui` stage of `scripts/ci.ps1` and `scripts/ci.sh`
+  delete the output an old clone's UI builds left in `ui/dist` before they
+  moved to `ui/dist/app` (`ui/dist/assets`, an untracked `ui/dist/index.html`),
+  so the programs no longer embed it; they never delete a tracked file and
+  say what they removed (#173).
 
 ### Fixed
 - A boost no longer falls back to the direct route for a second right after
