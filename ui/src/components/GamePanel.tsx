@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties, type Rea
 import { ChevronDown, Info, Loader2, Plus, Power, RotateCw, ShieldAlert, Wifi, Zap } from "lucide-react";
 import { api, ApiError, describeError } from "../api";
 import type { Analysis, Conflict, Game, Live, RelayView, Route, RouteMode, Settings, Stats } from "../types";
-import { ms, pct, quality, score } from "../util";
+import { ms, pct, quality, rttKnown, score } from "../util";
 import { StatusPill } from "./Bits";
 import { ArtImg, GameIcon, hasArt } from "./GameArt";
 import { LiveGraph, type Point } from "./LiveGraph";
@@ -44,7 +44,7 @@ function choiceOf(mode: RouteMode, region?: string, routeId?: string): Choice {
 
 // Jitter in words: what a player actually notices.
 function stability(s?: Stats): { word: string; q: "good" | "warn" | "bad" } | null {
-  if (!s?.up) return null;
+  if (!rttKnown(s)) return null;
   if (s.jitter_ms < 2 && s.loss_pct < 0.5) return { word: "Rock solid", q: "good" };
   if (s.jitter_ms < 5 && s.loss_pct < 1) return { word: "Stable", q: "good" };
   if (s.jitter_ms < 12 && s.loss_pct < 3) return { word: "A bit shaky", q: "warn" };
@@ -153,7 +153,7 @@ export function GamePanel(props: Props) {
     return [...list].sort((a, b) => score(analysis.paths?.[a.id]) - score(analysis.paths?.[b.id]));
   }, [routes, picked.mode, picked.region, picked.routeId, analysis]);
 
-  const best = eligible.find((r) => statsFor(r.id)?.up) ?? eligible[0];
+  const best = eligible.find((r) => rttKnown(statsFor(r.id))) ?? eligible.find((r) => statsFor(r.id)?.up) ?? eligible[0];
   const bestStats = best ? statsFor(best.id) : undefined;
 
   const apply = async (c: Choice = choice, ignoreConflicts = false) => {
@@ -221,18 +221,18 @@ export function GamePanel(props: Props) {
   // "Before" is only a number when the game server answered our pings; a
   // missing reply must not turn into an invented baseline.
   const beforeKnown = snap ? (snap.before_known ?? snap.before?.up) : analysis ? (analysis.direct_known ?? analysis.direct?.up) : false;
-  const beforeShown = before?.up && beforeKnown ? before : undefined;
+  const beforeShown = rttKnown(before) && beforeKnown ? before : undefined;
   // Without the relay → server leg, "after" stops at the relay and isn't
   // comparable with a ping to the server.
-  const afterToRelay = !demo && !!after?.up && (snap ? !snap.server_leg_known : !(after.server_ms && after.server_ms > 0));
+  const afterToRelay = !demo && rttKnown(after) && (snap ? !snap.server_leg_known : !(after.server_ms && after.server_ms > 0));
   const improvement =
-    beforeShown && after?.up && !afterToRelay && beforeShown.rtt_ms > 0 ? Math.round(((beforeShown.rtt_ms - after.rtt_ms) / beforeShown.rtt_ms) * 100) : null;
+    beforeShown && rttKnown(after) && !afterToRelay && beforeShown.rtt_ms > 0 ? Math.round(((beforeShown.rtt_ms - after.rtt_ms) / beforeShown.rtt_ms) * 100) : null;
   // Sub-millisecond or few-percent gaps are probe noise; calling them faster
   // or slower would overstate what the route does.
   const sameAsDirect = improvement != null && Math.abs(beforeShown!.rtt_ms - after!.rtt_ms) < Math.max(1, beforeShown!.rtt_ms * 0.05);
 
   const leg = snap ? (snap.server_leg_known ? (snap.server_leg_ms ?? null) : null) : after?.server_ms && after.server_ms > 0 ? after.server_ms : null;
-  const toRelay = after?.up ? Math.max(0, after.rtt_ms - (leg ?? 0)) : null;
+  const toRelay = rttKnown(after) ? Math.max(0, after.rtt_ms - (leg ?? 0)) : null;
   const activePaths = (snap?.paths ?? []).filter((p) => p.active);
   const relayLabel = activePaths.length > 1 ? `${activePaths.length} relays` : (activePaths[0]?.label ?? best?.label ?? "Relay");
   const primary = servers.find((s) => s.primary) ?? servers[0];
@@ -259,7 +259,7 @@ export function GamePanel(props: Props) {
     if (!beforeShown && (snap || analysis)) {
       if (demo) return "Normal route not measured";
       if (snap) return "Server ignores ping";
-      return after?.up ? `Relay ${ms(after.rtt_ms)} ms · game server not known yet` : "Game server not known yet";
+      return rttKnown(after) ? `Relay ${ms(after.rtt_ms)} ms · game server not known yet` : "Game server not known yet";
     }
     if (afterToRelay) return "Measured to the relay";
     return analyzing ? "Measuring…" : "Not measured yet";
@@ -331,7 +331,7 @@ export function GamePanel(props: Props) {
   const isOn = btn === "on" || btn === "waiting" || btn === "down";
   // Before a session the relay-only number would pass for a game ping it
   // isn't; the caption gives it its real name instead.
-  const showPing = !!after?.up && !(afterToRelay && !snap);
+  const showPing = rttKnown(after) && !(afterToRelay && !snap);
   const pill = snap?.fallback ? "error" : busy === "apply" || live.status === "applying" ? "applying" : analyzing && !sess ? "analyzing" : sess ? "optimizing" : "idle";
   const lossQ = after?.up ? (after.loss_pct >= 3 ? "bad" : after.loss_pct >= 1 ? "warn" : "good") : "";
 
@@ -389,7 +389,7 @@ export function GamePanel(props: Props) {
                   return (
                     <option key={r.id} value={`route:${r.id}`}>
                       {r.label}
-                      {st?.up ? ` · ${ms(st.rtt_ms)} ms` : ""}
+                      {rttKnown(st) ? ` · ${ms(st.rtt_ms)} ms` : ""}
                     </option>
                   );
                 })}
@@ -440,7 +440,7 @@ export function GamePanel(props: Props) {
             </div>
           )}
 
-          {snap && snap.after.up && snap.after.jitter_ms > 8 && (
+          {snap && rttKnown(snap.after) && snap.after.jitter_ms > 8 && (
             <div className="tip">
               <Info size={15} /> Jitter is high on every route. The cause may be local (Wi-Fi, or another device using bandwidth), which Lowpath can't fix.
             </div>
@@ -625,17 +625,20 @@ function Setup({ gameName, onOpenRelays, onEnableLoopback }: { gameName: string;
 function RouteRow(props: { title: string; desc: string; stats?: Stats; loading?: boolean; active?: boolean }) {
   const { title, desc, stats, loading, active } = props;
   const q = stats ? quality(stats) : null;
-  const metric = (v: string, unit: string) =>
+  // Loss is known whenever the path answered; latency only with samples.
+  const metric = (v: string, unit: string, known: boolean) =>
     loading && !stats ? (
       <span className="metric">
         <span className="skeleton" />
       </span>
     ) : (
       <span className="metric num">
-        {stats ? (stats.up ? v : "—") : "—"}
-        {stats?.up && <small>{unit}</small>}
+        {known ? v : "—"}
+        {known && <small>{unit}</small>}
       </span>
     );
+  const up = !!stats?.up;
+  const timed = rttKnown(stats);
   return (
     <div className="route-card">
       <span className="label">
@@ -648,9 +651,9 @@ function RouteRow(props: { title: string; desc: string; stats?: Stats; loading?:
           <span className="desc">{desc}</span>
         </span>
       </span>
-      {metric(stats ? ms(stats.rtt_ms) : "", "ms")}
-      {metric(stats ? pct(stats.loss_pct) : "", "%")}
-      {metric(stats ? ms(stats.jitter_ms) : "", "ms")}
+      {metric(stats ? ms(stats.rtt_ms) : "", "ms", timed)}
+      {metric(stats ? pct(stats.loss_pct) : "", "%", up)}
+      {metric(stats ? ms(stats.jitter_ms) : "", "ms", timed)}
       <span style={{ display: "grid", placeItems: "center" }} title={q ? `Quality: ${q}` : undefined}>
         {q && !loading ? <span className={`qdot q-${q}`} /> : <span className="qdot" style={{ color: "var(--border-strong)" }} />}
       </span>
