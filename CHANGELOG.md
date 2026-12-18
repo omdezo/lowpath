@@ -9,6 +9,8 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
 ## [Unreleased]
 
 ### Added
+- The manual GitHub workflow runs the app, platform, owner, detection and
+  capture tests on a macOS runner too, unprivileged and offline (#111).
 - Relay lane statistics: the egress relay records which path delivered
   each copy of the game's packets and once a second sends the client a
   TStats report per flow: each path's loss, the loss two paths share and

@@ -84,3 +84,22 @@ jobs:
         with:
           name: lowpath-relay-linux
           path: dist/
+
+  macos:
+    name: macOS app tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The packages whose macOS code differs where these tests look:
+      # ~/Library/Application Support, temp folders behind /private, no
+      # /proc. Unprivileged and offline (no LOWPATH_INTERNET), on the fake
+      # platform where a test needs one.
+      - name: Test the app and platform layer
+        env:
+          CGO_ENABLED: "0"
+        run: go test ./internal/app/... ./internal/platform/... ./internal/owner/... ./internal/detect/... ./internal/capture/... ./cmd/lowpath/...
