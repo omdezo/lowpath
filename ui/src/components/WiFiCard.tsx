@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Radar, Wifi } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, MapPin, Radar, Wifi } from "lucide-react";
 import { api } from "../api";
-import type { WiFiLink, WiFiSurveyView, WiFiTuning, WiFiView } from "../types";
+import { usePoll } from "../usePoll";
+import type { SettingsPage, WiFiLink, WiFiSurveyView, WiFiTuning } from "../types";
 import "../diag.css";
 
 // The Wi-Fi card: signal, band and link rate of the Wi-Fi adapter, read
@@ -35,41 +36,23 @@ function frequency(l: WiFiLink): string {
 }
 
 export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
-  const [v, setV] = useState<WiFiView | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data: v, failed, set, fail } = usePoll(api.wifi, POLL_MS);
   const [surveying, setSurveying] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
   const alive = useRef(true);
-
-  const poll = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    try {
-      const r = await api.wifi();
-      if (!alive.current) return;
-      setV(r);
-      setFailed(false);
-    } catch {
-      if (alive.current) setFailed(true);
-    }
-    if (alive.current) timer.current = window.setTimeout(poll, POLL_MS);
-  }, []);
-
   useEffect(() => {
     alive.current = true;
-    poll();
     return () => {
       alive.current = false;
-      window.clearTimeout(timer.current);
     };
-  }, [poll]);
+  }, []);
 
   const survey = async () => {
     setSurveying(true);
     try {
       const r = await api.wifiSurvey();
-      if (alive.current) setV(r);
+      if (alive.current) set(r);
     } catch {
-      if (alive.current) setFailed(true);
+      if (alive.current) fail();
     } finally {
       if (alive.current) setSurveying(false);
     }
@@ -149,6 +132,8 @@ export function WiFiCard({ tuningEnabled }: { tuningEnabled: boolean }) {
             <dt>Channel load</dt>
             <dd>
               <SurveyText s={v.survey} />
+              {/* A new survey answer (at) starts the button over. */}
+              {v.survey?.settings && <OpenSettings key={v.survey.at} page={v.survey.settings} />}
             </dd>
             <dt>Scan pause</dt>
             <dd>
@@ -191,6 +176,43 @@ function SurveyText({ s }: { s: WiFiSurveyView | null }) {
       {overlap}
       <span className="faint"> · {r.networks} networks heard</span>
     </>
+  );
+}
+
+const SETTINGS_LABEL: Record<SettingsPage, string> = { location: "Open location settings" };
+
+// OpenSettings opens the system settings page that lifts what stopped the
+// survey (Windows' location access). It only opens the page: the survey
+// stays on demand, so the user presses Check channel once they changed it.
+function OpenSettings({ page }: { page: SettingsPage }) {
+  const [state, setState] = useState<"idle" | "opening" | "opened" | "failed">("idle");
+  const [why, setWhy] = useState("");
+  const open = async () => {
+    setState("opening");
+    try {
+      await api.openSettings(page);
+      setState("opened");
+    } catch (e) {
+      setWhy(e instanceof Error ? e.message : String(e));
+      setState("failed");
+    }
+  };
+  return (
+    <div className="wifi-fix">
+      <button className="btn btn-xs" onClick={open} disabled={state === "opening"}>
+        {state === "opening" ? <Loader2 size={13} className="spin" /> : <MapPin size={13} />} {SETTINGS_LABEL[page]}
+      </button>
+      {state === "opened" && (
+        <span className="muted" role="status">
+          Settings is open. Once desktop apps may use your location, press Check channel again.
+        </span>
+      )}
+      {state === "failed" && (
+        <span className="note-warn" role="alert">
+          — Couldn't open Settings ({why}). Open it from the Start menu instead.
+        </span>
+      )}
+    </div>
   );
 }
 
