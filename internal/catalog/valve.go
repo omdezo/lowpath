@@ -151,9 +151,12 @@ func (v *ValveServers) List(appID int) ServerList {
 // TraceTarget is one relay address of the app's POP id (or an older alias
 // of it) to run a route trace to, with a name for it ("Valve Stockholm
 // (sto)"). It reads the list already held, never starting a download: a
-// trace is asked for from a list on screen. ok is false when the list or
-// the POP isn't known, or the POP has no public IPv4 relay (partner data
-// centers list none).
+// trace is asked for from a list on screen. An IPv4 relay is picked when
+// the POP has one, the family the pings use; else an IPv6 one, which the
+// trace measures just as well (on a PC without IPv6 it says so). ok is
+// false when the list or the POP isn't known, or the POP has no relay
+// (partner data centers list none), so every POP the list shows with
+// relays can be traced.
 func (v *ValveServers) TraceTarget(appID int, popID string) (addr netip.Addr, label string, ok bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -166,6 +169,9 @@ func (v *ValveServers) TraceTarget(appID int, popID string) (addr netip.Addr, la
 			continue
 		}
 		relays := pickRelays(p.Relays, 1)
+		if len(relays) == 0 && len(p.Relays) > 0 {
+			relays = []netip.Addr{p.Relays[0].Addr}
+		}
 		if len(relays) == 0 {
 			return netip.Addr{}, "", false
 		}
