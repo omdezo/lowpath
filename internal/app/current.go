@@ -393,6 +393,61 @@ type serverView struct {
 	Sent     int      `json:"sent"`
 	Received int      `json:"received"`
 	PingNote string   `json:"ping_note,omitempty"`
+
+	// Trace is what "Trace this server" traces: this server, by a trace
+	// target id that POST /api/diag/trace checks against what Lowpath
+	// itself knows of the game's servers. nil when it can't be traced.
+	Trace *serverTrace `json:"trace,omitempty"`
+}
+
+// serverTrace names the shown server to the route trace.
+type serverTrace struct {
+	ID   string     `json:"id"`   // "current:<game id>:<IP>"
+	Addr netip.Addr `json:"addr"` // the IP the trace goes to
+}
+
+// currentTargetPrefix starts the trace target id of a server the card
+// showed: "current:<game id>:<IP>".
+const currentTargetPrefix = "current:"
+
+// traceOf is the trace target of address a of game g's server, nil when it
+// can't be traced.
+func traceOf(gameID string, a netip.Addr) *serverTrace {
+	a = a.Unmap()
+	if !a.IsValid() || checkTraceAddr(a) != nil {
+		return nil
+	}
+	return &serverTrace{ID: currentTargetPrefix + gameID + ":" + a.String(), Addr: a}
+}
+
+// knows reports whether a is one of g's servers that Lowpath knows of
+// itself: in the session carrying g (snap, nil when none), learned from
+// g's traffic, or saved. It is how a trace target id from the card is
+// checked: the card shows one of these, and nothing else is traced by id.
+func (c *currentServers) knows(g Game, snap *engine.Snapshot, a netip.Addr) bool {
+	match := func(list []engine.ServerStatus) bool {
+		for _, s := range list {
+			if s.Addr.Addr().Unmap() == a {
+				return true
+			}
+		}
+		return false
+	}
+	if snap != nil && match(snap.Servers) {
+		return true
+	}
+	c.learnMu.Lock()
+	l := c.learners[g.ID]
+	c.learnMu.Unlock()
+	if l != nil && match(l.Servers()) {
+		return true
+	}
+	for _, s := range c.store.Servers(g.ID) {
+		if s.Addr().Unmap() == a {
+			return true
+		}
+	}
+	return false
 }
 
 // view builds the card for g. snap is the session's snapshot when a
@@ -429,6 +484,7 @@ func (c *currentServers) view(g Game, snap *engine.Snapshot) currentView {
 		return v
 	}
 	v.You = c.fillServer(v.Server)
+	v.Server.Trace = traceOf(g.ID, v.Server.Addr.Addr())
 	return v
 }
 
@@ -701,15 +757,20 @@ func (s *Server) handleCurrentServer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", errors.New("unknown game"))
 		return
 	}
+	writeJSON(w, 200, s.current.view(g, s.sessionSnapshot(g.ID)))
+}
+
+// sessionSnapshot is the snapshot of the session carrying game id, nil
+// when none does.
+func (s *Server) sessionSnapshot(id string) *engine.Snapshot {
 	s.mu.Lock()
 	sess := s.sess
 	s.mu.Unlock()
-	var snap *engine.Snapshot
-	if sess != nil && sess.GameID == g.ID {
-		sn := sess.eng.Snapshot()
-		snap = &sn
+	if sess == nil || sess.GameID != id {
+		return nil
 	}
-	writeJSON(w, 200, s.current.view(g, snap))
+	sn := sess.eng.Snapshot()
+	return &sn
 }
 
 // runningGames is the process list of every game running now.

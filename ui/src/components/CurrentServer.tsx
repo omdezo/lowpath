@@ -26,7 +26,7 @@ function pingQ(v: number): "good" | "warn" | "bad" {
 // where it is (with the city checked against the ping), whose network it
 // is on, and how the direct route to it behaves right now.
 // onTrace: the server shown can be traced (Settings → Diagnostics, with it
-// picked: the trace's "<game> server" target is this one).
+// picked), by the trace target the service gives for exactly this server.
 export function CurrentServer({ gameId, gameName, onTrace }: { gameId: string; gameName: string; onTrace?: (r: TraceRequest) => void }) {
   const [view, setView] = useState<CurrentServerView | null>(null);
   const [failed, setFailed] = useState(false);
@@ -61,6 +61,7 @@ export function CurrentServer({ gameId, gameName, onTrace }: { gameId: string; g
 
   const sv = view?.server ?? null;
   const live = view?.state === "live";
+  const trace = sv?.trace;
   // Why the flow watch is off matters only when it is what's missing.
   const watchNote = view && view.source !== "boost" && view.watch.state !== "on" && view.watch.state !== "idle" ? view.watch.message : undefined;
 
@@ -94,7 +95,7 @@ export function CurrentServer({ gameId, gameName, onTrace }: { gameId: string; g
         <ServerDetails
           sv={sv}
           you={view?.you?.city}
-          onTrace={onTrace ? () => onTrace({ targetId: `server:${gameId}`, label: `${gameName} server` }) : undefined}
+          onTrace={trace && onTrace ? () => onTrace({ targetId: trace.id, label: `${gameName} server · ${trace.addr} (${live ? "live" : "last time"})` }) : undefined}
         />
       )}
 

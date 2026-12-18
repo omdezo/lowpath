@@ -228,6 +228,16 @@ func (s *Server) traceConfig(ctx context.Context, req traceRequest) (diag.TraceC
 			return cfg, err
 		}
 		cfg.Target, cfg.Host = addr, label
+	case strings.HasPrefix(req.TargetID, currentTargetPrefix):
+		// The server a game page's current-server card showed: the
+		// address is in the id, so the trace goes to the server the user
+		// saw even if the game has moved on or saved another since, but
+		// only if Lowpath itself knows it as that game's server.
+		addr, label, err := s.currentTraceTarget(req.TargetID)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.Target, cfg.Host = addr, label
 	case req.TargetID != "":
 		var spec *engine.PathSpec
 		for _, p := range s.net.Paths("") {
@@ -285,6 +295,26 @@ func (s *Server) popTraceTarget(id string) (netip.Addr, string, error) {
 		return netip.Addr{}, "", errors.New("that server isn't on the game's list any more, or has no address to trace; pick another one")
 	}
 	return addr, label, nil
+}
+
+// currentTraceTarget resolves a current-server target id: the game and
+// the IP in it, checked against the game's servers Lowpath knows of (a
+// session's, learned from traffic, or saved), never taken on trust.
+func (s *Server) currentTraceTarget(id string) (netip.Addr, string, error) {
+	gameID, ip, ok := strings.Cut(strings.TrimPrefix(id, currentTargetPrefix), ":")
+	a, err := netip.ParseAddr(ip)
+	if !ok || gameID == "" || err != nil {
+		return netip.Addr{}, "", fmt.Errorf("%q is not a game's server", id)
+	}
+	a = a.Unmap()
+	g, ok := s.game(gameID)
+	if !ok || !s.current.knows(g, s.sessionSnapshot(g.ID), a) {
+		return netip.Addr{}, "", errors.New("that game isn't using that server any more; pick another target")
+	}
+	if err := checkTraceAddr(a); err != nil {
+		return netip.Addr{}, "", err
+	}
+	return a, g.Name + " server", nil
 }
 
 // resolveTraceHost parses or looks up host (2 s at most) and checks that

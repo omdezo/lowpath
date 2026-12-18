@@ -409,12 +409,16 @@ export interface TraceTarget {
 }
 
 // TraceRequest asks the route trace card to pick a target that a game page
-// named ("Trace this server"): a trace target id ("server:<game>", or
-// "pop:<game>:<POP>" for a Valve POP, which the server looks up itself) and
-// how to show it until the server's own name comes back with the result.
+// named ("Trace this server"): a trace target id ("current:<game>:<IP>" for
+// the server the current-server card shows, or "pop:<game>:<POP>" for a
+// Valve POP; the service checks or looks up either itself) and how to show
+// it until the server's own name comes back with the result. applied: the
+// card has picked it once (App keeps this, as the card unmounts on a tab
+// switch).
 export interface TraceRequest {
   targetId: string;
   label: string;
+  applied?: boolean;
 }
 
 export interface TraceStatus {
@@ -691,6 +695,10 @@ export interface CurrentServerInfo {
   sent: number;
   received: number;
   ping_note?: string;
+  // trace: what "Trace this server" traces, this server; the id is checked
+  // by the service against the game's servers it knows. Absent: not
+  // traceable.
+  trace?: { id: string; addr: string };
 }
 
 export interface CurrentServer {
