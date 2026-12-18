@@ -222,12 +222,12 @@ Every pull request that changes behaviour adds a line under **Unreleased**.
   which half missed (#177, #201).
 - Shutting down stops the game-art warm-up: closing the app or the service
   cancels the cover downloads still running and waits for them (and for
-  the learned-server and game-detection loops), so nothing writes into
-  the data folder afterwards and no half-written image is left in the art
-  folder. The service tests download art from a fake Steam CDN
-  instead of the internet, which also stops them failing now and then
-  with "directory is not empty" when removing their temporary folder
-  (#206).
+  the learned-server and game-detection loops, and the artwork a page is
+  loading), so nothing writes into the data folder afterwards and no
+  half-written image is left in the art folder. The service tests download
+  art from a fake Steam CDN instead of the internet, which also stops them
+  failing now and then with "directory is not empty" when removing their
+  temporary folder (#206).
 
 ## [0.2.0] - 2026-10-26
 

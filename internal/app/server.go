@@ -155,9 +155,10 @@ type Server struct {
 	// bufferbloat test) runs under it.
 	lifetime context.Context
 	endLife  context.CancelFunc
-	// bg counts the loops Run starts. Close waits for them after ending
-	// lifetime, so none of them writes into the data folder (game art,
-	// learned servers) or touches the session once Close has returned.
+	// bg counts the loops Run starts and the art lookups requests make
+	// (artPath). Close waits for them after ending lifetime, so none of
+	// them writes into the data folder (game art, learned servers) or
+	// touches the session once Close has returned.
 	bg sync.WaitGroup
 
 	// life serializes starting and stopping sessions, which take long enough
@@ -366,8 +367,9 @@ func (s *Server) Run(ctx context.Context) {
 // Close stops the session (capture first, so the game's traffic goes direct
 // again), shuts the loopback relay and ends live streams so an HTTP shutdown
 // doesn't wait on them. No new session can start afterwards, and the
-// background work Run started (the game-art warm-up among it) has stopped
-// when Close returns, so the data folder can be removed.
+// background work Run started (the game-art warm-up among it) and the art
+// lookups of requests in flight have stopped when Close returns, so the
+// data folder can be removed.
 func (s *Server) Close() {
 	s.mu.Lock()
 	if s.closed {

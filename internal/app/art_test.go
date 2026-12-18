@@ -195,6 +195,115 @@ func TestArtCancelledLookupIsRetried(t *testing.T) {
 	}
 }
 
+// gatedIcons reads every program's icon only once the test releases it,
+// like an icon extraction that doesn't stop with a context.
+type gatedIcons struct {
+	entered chan string   // the program, as a read starts (when there is room)
+	release chan struct{} // closed: reads return
+	reads   atomic.Int32
+}
+
+func (g *gatedIcons) ExeIcon(path string, size int) (image.Image, error) {
+	g.reads.Add(1)
+	select {
+	case g.entered <- path:
+	default:
+	}
+	<-g.release
+	return image.NewNRGBA(image.Rect(0, 0, size, size)), nil
+}
+
+// Close waits for the art lookups of requests in flight, and they write
+// nothing once it has begun: an icon read for a custom game added after
+// Run's warm-up started isn't part of the warm-up, and its write landed in
+// the art folder after Close had returned. A second request for the same
+// icon, waiting for the first, ends too instead of reading it again.
+func TestCloseWaitsForArtRequests(t *testing.T) {
+	icons := &gatedIcons{entered: make(chan string, 1), release: make(chan struct{})}
+	dir := filepath.Join(t.TempDir(), "art")
+	ts, srv := newRealServer(t, newFake(t), func(c *Config) {
+		c.Games = nil // nothing to warm up: the game comes later
+		c.ArtDir, c.ArtClient = dir, (&fakeCDN{}).client()
+		c.Platform.Icons = icons
+	})
+	released := false
+	defer func() {
+		if !released {
+			close(icons.release) // let the handler end, so the test server can close
+		}
+	}()
+	srv.Run(context.Background())
+	exe := filepath.Join(t.TempDir(), "review.exe")
+	if err := os.WriteFile(exe, []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.store.AddCustomGame(Game{ID: "custom-review", Name: "Review", Exe: exe}); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func() <-chan int {
+		code := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequest("GET", ts.URL+"/api/art/custom-review/icon", nil)
+			req.Header.Set("Cookie", sessionCookie+"="+testSession)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				code <- 0
+				return
+			}
+			res.Body.Close()
+			code <- res.StatusCode
+		}()
+		return code
+	}
+	first := get()
+	select {
+	case <-icons.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never read the program's icon")
+	}
+	second := get()
+
+	closed := make(chan struct{})
+	go func() { srv.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Error("Close returned while a request was reading an icon")
+	case <-time.After(100 * time.Millisecond):
+	}
+	released = true
+	close(icons.release)
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close never returned once the icon read had")
+	}
+	icon := filepath.Join(dir, "custom-review_icon.png")
+	atClose := fileExists(icon)
+	for i, c := range []<-chan int{first, second} {
+		select {
+		case code := <-c:
+			if code != http.StatusNotFound {
+				t.Errorf("request %d: %d, want 404 for a lookup cut short", i+1, code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("request %d never returned", i+1)
+		}
+	}
+	if !atClose && fileExists(icon) {
+		t.Fatal("the icon was written after Close returned")
+	}
+	if atClose {
+		t.Error("a lookup cut short by Close wrote its icon")
+	}
+	if tmp := tmpFiles(t, dir); len(tmp) != 0 {
+		t.Errorf("temporary files left: %v", tmp)
+	}
+	if n := icons.reads.Load(); n != 1 {
+		t.Errorf("%d icon reads, want 1", n)
+	}
+}
+
 func TestArtFromSteamCache(t *testing.T) {
 	root := t.TempDir()
 	lib := filepath.Join(root, "appcache", "librarycache", "730")

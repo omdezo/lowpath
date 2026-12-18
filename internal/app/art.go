@@ -125,6 +125,11 @@ func (a *artStore) path(ctx context.Context, g Game, kind string) (string, error
 	if done {
 		return p, nil
 	}
+	// The lookup this one waited for may have been the one Close cut short:
+	// don't start another (an icon read can't be stopped) on an ended ctx.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 
 	p, err := a.find(ctx, g, kind, k, key)
 	a.mu.Lock()
@@ -151,7 +156,7 @@ func (a *artStore) find(ctx context.Context, g Game, kind string, k artKind, key
 		}
 	}
 	if kind == "icon" {
-		return a.exeIcon(g, cached)
+		return a.exeIcon(ctx, g, cached)
 	}
 	if g.SteamApp == 0 {
 		return "", errNoArt
@@ -175,7 +180,7 @@ func (a *artStore) find(ctx context.Context, g Game, kind string, k artKind, key
 	if err != nil {
 		return "", err
 	}
-	return cached, writeFileAtomic(cached, b)
+	return cached, writeArt(ctx, cached, b)
 }
 
 // steamLocal looks for one of names in Steam's per-game artwork cache (the
@@ -206,7 +211,7 @@ func (a *artStore) steamLocal(app int, names []string) string {
 // exeIcon renders the icon of the game's program: the running process, the
 // path remembered for a custom game, or the binary found in its install
 // folder.
-func (a *artStore) exeIcon(g Game, out string) (string, error) {
+func (a *artStore) exeIcon(ctx context.Context, g Game, out string) (string, error) {
 	exe := g.Exe
 	if exe == "" || !fileExists(exe) {
 		exe = a.games.RunningExe(g.Processes)
@@ -224,6 +229,11 @@ func (a *artStore) exeIcon(g Game, out string) (string, error) {
 	if exe == "" {
 		return "", errNoArt
 	}
+	// The search above and the icon read below don't stop with ctx: give
+	// up between them if it has ended.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	img, err := a.icons.ExeIcon(exe, iconSize)
 	if err != nil {
 		return "", errNoArt
@@ -235,7 +245,7 @@ func (a *artStore) exeIcon(g Game, out string) (string, error) {
 	if a.dir == "" {
 		return "", errNoArt
 	}
-	return out, writeFileAtomic(out, buf.Bytes())
+	return out, writeArt(ctx, out, buf.Bytes())
 }
 
 func (a *artStore) download(ctx context.Context, u string) ([]byte, error) {
@@ -323,12 +333,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not_found", errors.New("unknown game"))
 		return
 	}
-	// The lookup ends with the request, or when the server closes: nothing
-	// may write into the art folder after Close.
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	defer context.AfterFunc(s.lifetime, cancel)()
-	p, err := s.art.path(ctx, g, r.PathValue("kind"))
+	p, err := s.artPath(r.Context(), g, r.PathValue("kind"))
 	if err != nil {
 		writeErr(w, 404, "no_art", errNoArt)
 		return
@@ -347,6 +352,28 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 	// Art rarely changes; the browser may keep it for a week.
 	w.Header().Set("Cache-Control", "private, max-age=604800")
 	http.ServeContent(w, r, filepath.Base(p), fi.ModTime(), f)
+}
+
+// artPath is a request's art lookup. It ends with the request, or when the
+// server closes, and Close waits for it (it counts in s.bg): an icon read
+// doesn't stop with a context, and nothing may write into the art folder
+// once Close has returned. Only the lookup counts, not sending the file, so
+// a slow client can't hold Close.
+func (s *Server) artPath(rctx context.Context, g Game, kind string) (string, error) {
+	// Under s.mu, against Close setting closed: every Add happens before
+	// Close's Wait, and none after it.
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return "", errNoArt
+	}
+	s.bg.Add(1)
+	s.mu.Unlock()
+	defer s.bg.Done()
+	ctx, cancel := context.WithCancel(rctx)
+	defer cancel()
+	defer context.AfterFunc(s.lifetime, cancel)()
+	return s.art.path(ctx, g, kind)
 }
 
 func safeName(s string) string {
@@ -374,6 +401,16 @@ func existing(dirs []string) []string {
 }
 
 func slicesClone(s []string) []string { return append([]string(nil), s...) }
+
+// writeArt keeps a found image in the art folder, unless ctx has ended
+// while it was being found: after Close (which ends it) the folder may be
+// being removed.
+func writeArt(ctx context.Context, path string, b []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, b)
+}
 
 // writeFileAtomic writes b to path through a temporary file, so a reader
 // (or the next start) never finds half an image under the real name, and a
