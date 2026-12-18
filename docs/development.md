@@ -199,7 +199,10 @@ go test ./...
   13 ms for 3% loss in 8 ms bursts makes losing both copies 5.2x rarer than
   sending them at once (12 ms would give 4.6x); 30 ms bursts hit the 20 ms
   clamp and say so; no loss, no usable model and loss above 20% each get
-  their own answer.
+  their own answer. Over a grid of models (bursty and anti-correlated,
+  steps from 0.3 to 30 ms) and policies, every answer agrees with the
+  model's gain at each millisecond within the bounds; a policy it can't
+  use falls back to the default.
 - **Network simulator (`internal/netsim`):** Gilbert-Elliott burst loss
   against its closed forms (mean loss, mean burst length, n-step state
   probabilities) over 2 million packets per model with fixed seeds, per

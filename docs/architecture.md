@@ -582,16 +582,23 @@ func (e *Engine) Send(local, remote netip.AddrPort, payload []byte) bool
   measured Gilbert model (TStats `p01`/`p10`; `Step` is the spacing of the
   samples they came from). Copies n steps apart are both lost with
   probability `πB·(πB + (1−πB)·λⁿ)` (`πB = p/(p+r)`, `λ = 1−p−r`; as
-  `netsim.GilbertElliott.JointLoss`), so the shift is the shortest d,
-  rounded up to a millisecond, with `λ^(d/Step) ≤ (1/Gain − πB)/(1−πB)`,
-  clamped to `[Min, Max]`. `DefaultShiftPolicy` is 5x within 4–20 ms: 13 ms
-  for 3% loss in 8 ms bursts, about 1.6 mean bursts, since one mean burst
-  gives only 2.8x. The result says how it fits (`ShiftFits`;
-  `ShiftClamped` when the target needs more than Max; `ShiftOutOfReach`
-  when no shift gets there, at loss above 1/Gain; `ShiftNoLoss`;
-  `ShiftUnknown` for no usable model, which gets Min) with the predicted
-  gain at the shift and the unclamped shift needed, so the UI can say when
-  the clamp stops it short.
+  `netsim.GilbertElliott.JointLoss`), so the shift is the shortest whole
+  millisecond d from Min on with gain `1/(πB + (1−πB)·λ^(d/Step)) ≥ Gain`,
+  at most Max. With bursts (λ > 0) that is the closed form
+  `λ^(d/Step) ≤ (1/Gain − πB)/(1−πB)`; with anti-correlated loss (λ < 0,
+  p + r > 1) the gain swings between odd and even step counts, a shift
+  counts the steps it reaches into, and the shortest one is found step by
+  step. `DefaultShiftPolicy` is 5x within 4–20 ms: 13 ms for 3% loss in
+  8 ms bursts, about 1.6 mean bursts, since one mean burst gives only 2.8x.
+  A policy it can't use (Gain NaN, infinite or below 1; Min negative or
+  above Max; Max above 1 s; bounds not whole milliseconds) is replaced by
+  the default. The result says how it fits, and `ShiftFits` exactly when
+  the predicted gain at the shift reaches Gain: `ShiftClamped` when the
+  target needs more than Max (which gets Max), `ShiftOutOfReach` when no
+  shift from Min on gets there, as at loss above 1/Gain (Max),
+  `ShiftNoLoss`, and `ShiftUnknown` for no usable model (both Min). It
+  carries the predicted gain at the shift and the shift that would be
+  needed without Max, so the UI can say when the clamp stops it short.
 
 ## Relay, lpcheck, deploy
 

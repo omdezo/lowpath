@@ -26,6 +26,10 @@ type BurstModel struct {
 }
 
 // ShiftPolicy is what the time shift aims for and the bounds it stays in.
+// A policy ChooseShift can't use (Gain NaN, infinite or below 1; Min
+// negative or above Max; Max above a second; Min or Max not whole
+// milliseconds, the shift timer's resolution) is replaced by
+// DefaultShiftPolicy.
 type ShiftPolicy struct {
 	// Gain is the target: losing both copies at least this many times less
 	// often than copies sent at the same instant (roadmap L2: 5).
@@ -38,6 +42,10 @@ type ShiftPolicy struct {
 // DefaultShiftPolicy is roadmap L2's: 5x fewer joint losses than
 // simultaneous copies, within 4 to 20 ms.
 var DefaultShiftPolicy = ShiftPolicy{Gain: 5, Min: 4 * time.Millisecond, Max: 20 * time.Millisecond}
+
+// maxNeeded caps ShiftChoice.Needed: bursts of hours would overflow a
+// Duration, and past any sane Max the exact value doesn't matter.
+const maxNeeded = time.Hour
 
 // ShiftFit says how a chosen shift relates to the policy's target, so the
 // UI can say why a shift is what it is.
@@ -56,14 +64,17 @@ const (
 	// so the shift stops at Max and falls short of the target. The UI says
 	// so.
 	ShiftClamped
-	// ShiftOutOfReach: no shift reaches the target, because even copies
-	// far apart lose together too often: with loss l, independent copies
-	// are only 1/l times better than simultaneous ones, so above 20% loss
-	// 5x is out of reach. The shift is the policy's Max; the UI says so.
+	// ShiftOutOfReach: no shift from the policy's Min on reaches the target,
+	// because even copies far apart lose together too often: with loss l,
+	// independent copies are only 1/l times better than simultaneous ones,
+	// so above 20% loss 5x is out of reach (anti-correlated loss, p + r > 1,
+	// can beat that at an odd number of steps, but only a few). The shift
+	// is the policy's Max; the UI says so.
 	ShiftOutOfReach
 )
 
 // ShiftChoice is the shift for a burst model and what it is expected to do.
+// Fit is ShiftFits exactly when Gain reaches the policy's target.
 type ShiftChoice struct {
 	Shift time.Duration // how long after the first copy to send the second
 	Fit   ShiftFit
@@ -71,53 +82,51 @@ type ShiftChoice struct {
 	// both copies are lost than when sent at the same instant. 0 when Fit
 	// is ShiftUnknown or ShiftNoLoss (nothing to predict from).
 	Gain float64
-	// Needed is the shortest shift that reaches the target, before the
-	// bounds (at most an hour); 0 when Fit is ShiftUnknown, ShiftNoLoss or ShiftOutOfReach.
+	// Needed is the shortest shift from the policy's Min on that reaches
+	// the target, without the Max bound (at most an hour): Shift when Fit
+	// is ShiftFits, more than Max when ShiftClamped, 0 otherwise.
 	Needed time.Duration
 }
 
-// ChooseShift picks the time shift for the second copy: the shortest one
-// at which the model loses both copies at most 1/p.Gain as often as copies
-// sent at once, rounded up to a whole millisecond and kept within p.Min
-// and p.Max.
+// ChooseShift picks the time shift for the second copy: the shortest whole
+// number of milliseconds from p.Min on at which the model loses both
+// copies at most 1/p.Gain as often as copies sent at once, or p.Max when
+// none up to p.Max does.
 //
 // For Gilbert's model with stationary Bad share πB = p/(p+r) and
 // λ = 1 − p − r, two packets n steps apart are both lost with probability
 // πB·(πB + (1−πB)·λⁿ), and πB for n = 0, so the gain is
-// 1/(πB + (1−πB)·λⁿ). It reaches G once λⁿ ≤ (1/G − πB)/(1−πB), which
-// needs πB < 1/G. A shift that isn't a whole number of steps uses λ to a
-// fractional power, as the continuous-time process the chain samples.
+// 1/(πB + (1−πB)·λⁿ). With λ > 0 (bursts) it grows with n and reaches G
+// once λⁿ ≤ (1/G − πB)/(1−πB), which needs πB < 1/G; a shift that isn't a
+// whole number of steps uses λ to a fractional power, as the
+// continuous-time process the chain samples. With λ ≤ 0 (losses that
+// avoid each other) the gain swings from step to step, so a shift counts
+// the steps it reaches into, and the shortest one is found step by step.
 func ChooseShift(m BurstModel, p ShiftPolicy) ShiftChoice {
+	if !p.valid() {
+		p = DefaultShiftPolicy
+	}
 	if !m.valid() {
 		return ShiftChoice{Shift: p.Min, Fit: ShiftUnknown}
 	}
 	if m.P01 == 0 {
 		return ShiftChoice{Shift: p.Min, Fit: ShiftNoLoss}
 	}
-	bad := m.P01 / (m.P01 + m.P10)
-	clamp := func(d time.Duration) time.Duration { return min(max(d, p.Min), p.Max) }
-
-	x := (1/p.Gain - bad) / (1 - bad)
-	if x <= 0 {
+	needed, ok := m.shortest(p.Min, p.Gain)
+	switch {
+	case !ok:
 		return ShiftChoice{Shift: p.Max, Fit: ShiftOutOfReach, Gain: m.gain(p.Max)}
+	case needed > p.Max:
+		return ShiftChoice{Shift: p.Max, Fit: ShiftClamped, Gain: m.gain(p.Max), Needed: needed}
 	}
-	var needed time.Duration // x ≥ 1: the target is no gain, any shift does
-	if lnLambda, ok := m.lnLambda(); x < 1 && !ok {
-		// λ ≤ 0: Bad is followed by Bad at most as often as on average, so
-		// one step is enough (the chain's λⁿ is then ≤ 0 < x).
-		needed = ceilMS(m.Step)
-	} else if x < 1 {
-		steps := math.Log(x) / lnLambda
-		// Bursts of hours would overflow a Duration; past the bounds the
-		// exact value doesn't matter.
-		needed = ceilMS(time.Duration(math.Ceil(min(steps*float64(m.Step), float64(time.Hour)))))
-	}
-	d := clamp(needed)
-	fit := ShiftFits
-	if needed > d {
-		fit = ShiftClamped
-	}
-	return ShiftChoice{Shift: d, Fit: fit, Gain: m.gain(d), Needed: needed}
+	return ShiftChoice{Shift: needed, Fit: ShiftFits, Gain: m.gain(needed), Needed: needed}
+}
+
+// valid reports whether ChooseShift can work with p.
+func (p ShiftPolicy) valid() bool {
+	whole := func(d time.Duration) bool { return d%time.Millisecond == 0 }
+	return p.Gain >= 1 && !math.IsInf(p.Gain, 1) && // false for NaN
+		p.Min >= 0 && p.Min <= p.Max && p.Max <= time.Second && whole(p.Min) && whole(p.Max)
 }
 
 // valid reports whether m is a model ChooseShift can work with: a positive
@@ -128,20 +137,71 @@ func (m BurstModel) valid() bool {
 	return m.Step > 0 && in01(m.P01) && in01(m.P10) && (m.P01 == 0 || m.P10 > 0)
 }
 
+// shortest is the shortest whole-millisecond shift d ≥ from (a whole
+// millisecond) with gain(d) ≥ target, at most maxNeeded; ok is false when
+// no shift from from on reaches target. m is valid and loses packets.
+func (m BurstModel) shortest(from time.Duration, target float64) (d time.Duration, ok bool) {
+	bad := m.P01 / (m.P01 + m.P10)
+	x := (1/target - bad) / (1 - bad)
+	if lnLambda, bursty := m.lnLambda(); bursty {
+		// λ > 0: the gain grows with the shift, towards 1/πB.
+		if x <= 0 {
+			return 0, false
+		}
+		d = from
+		if x < 1 {
+			steps := math.Log(x) / lnLambda
+			d = max(d, ceilMS(time.Duration(math.Ceil(min(steps*float64(m.Step), float64(maxNeeded))))))
+		}
+		for d < maxNeeded && m.gain(d) < target { // rounding right at the target
+			d += time.Millisecond
+		}
+		return d, true
+	}
+	// λ ≤ 0: the gain is above 1/πB at odd step counts and below it at even
+	// ones, and settles at 1/πB once |λ|ⁿ is negligible. Walk from from to
+	// the first whole millisecond of each next step until the gain reaches
+	// target or has settled below it.
+	settle := int64(math.MaxInt64)
+	if lam := 1 - m.P01 - m.P10; lam > -1 {
+		settle = int64(math.Ceil(math.Log(1e-12) / math.Log(max(-lam, 1e-300))))
+	}
+	for i, d := 0, from; i < maxWalk && d < maxNeeded; i++ {
+		if m.gain(d) >= target {
+			return d, true
+		}
+		n := m.steps(d)
+		if n > settle {
+			break
+		}
+		d = ceilMS(time.Duration(n)*m.Step + 1)
+	}
+	return 0, false
+}
+
+// maxWalk bounds shortest's walk over steps for λ ≤ 0, which only a chain
+// that swings between states with p and r both near 1 needs more than a
+// few steps of.
+const maxWalk = 1 << 16
+
+// steps is how many of the chain's steps a shift of d reaches into: a
+// shift into the next step counts as a whole step.
+func (m BurstModel) steps(d time.Duration) int64 {
+	return int64((max(d, 0) + m.Step - 1) / m.Step)
+}
+
 // gain is how many times less often copies d apart are both lost than
 // copies sent at once (see ChooseShift): 1 over the chance of being in Bad
 // d after being in Bad. +Inf when the model can't lose both (P10 = 1, one
 // step apart).
 func (m BurstModel) gain(d time.Duration) float64 {
 	bad := m.P01 / (m.P01 + m.P10)
-	steps := float64(max(d, 0)) / float64(m.Step)
 	var corr float64
 	if lnLambda, ok := m.lnLambda(); ok {
-		corr = math.Exp(lnLambda * steps)
+		corr = math.Exp(lnLambda * float64(max(d, 0)) / float64(m.Step))
 	} else {
-		// λ < 0 has no fractional power: a shift into the next step
-		// counts as a whole step.
-		corr = math.Pow(1-m.P01-m.P10, math.Ceil(steps))
+		// λ < 0 has no fractional power: count whole steps.
+		corr = math.Pow(1-m.P01-m.P10, float64(m.steps(d)))
 	}
 	return 1 / max(bad+(1-bad)*corr, 0)
 }
