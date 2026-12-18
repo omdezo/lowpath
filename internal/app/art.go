@@ -128,14 +128,16 @@ func (a *artStore) path(ctx context.Context, g Game, kind string) (string, error
 
 	p, err := a.find(ctx, g, kind, k, key)
 	a.mu.Lock()
-	if err != nil && ctx.Err() == nil {
-		// A lookup cut short (shutdown, the page closed) says nothing about
-		// the art: the next one tries again instead of waiting out
-		// artMissTTL.
-		a.miss[key] = time.Now()
-	} else {
+	switch {
+	case err == nil:
 		a.files[key] = p
 		delete(a.miss, key)
+	case ctx.Err() == nil:
+		a.miss[key] = time.Now() // tried again after artMissTTL
+	default:
+		// A lookup cut short (shutdown, the page closed) says nothing about
+		// the art: remembered neither as found nor as a miss, so the next
+		// one tries again.
 	}
 	a.mu.Unlock()
 	return p, err

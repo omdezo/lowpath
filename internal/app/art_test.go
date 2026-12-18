@@ -138,6 +138,63 @@ func TestCloseStopsArtWarmUp(t *testing.T) {
 	}
 }
 
+// A lookup cut short (the page closed while a hero downloads) is
+// remembered neither as found nor as a miss: the next one downloads again.
+func TestArtCancelledLookupIsRetried(t *testing.T) {
+	cdn := &fakeCDN{started: make(chan string, 1)} // the first download hangs
+	dir := filepath.Join(t.TempDir(), "art")
+	fp := newFake(t)
+	a := newArtStore(dir, discard, cdn.client(), fp.Games, fp.Icons)
+	g := Game{ID: "cs2", SteamApp: 730}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	type result struct {
+		p   string
+		err error
+	}
+	first := make(chan result, 1)
+	go func() {
+		p, err := a.path(ctx, g, "hero")
+		first <- result{p, err}
+	}()
+	select {
+	case <-cdn.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the lookup never asked the CDN for the hero")
+	}
+	cancel()
+	var r result
+	select {
+	case r = <-first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled lookup never returned")
+	}
+	if r.err == nil {
+		t.Fatalf("a cancelled lookup succeeded: %q", r.p)
+	}
+	a.mu.Lock()
+	_, cached := a.files["cs2_hero"]
+	_, missed := a.miss["cs2_hero"]
+	a.mu.Unlock()
+	if cached || missed {
+		t.Fatalf("a cancelled lookup was remembered (found %v, miss %v)", cached, missed)
+	}
+
+	// The CDN answers now. The first lookup has returned, so its request no
+	// longer reads serve.
+	cdn.serve = func(w http.ResponseWriter, r *http.Request) { w.Write(fakeJPEG) }
+	p, err := a.path(t.Context(), g, "hero")
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != string(fakeJPEG) {
+		t.Fatalf("retry: hero at %q holds %q", p, b)
+	}
+	if n := cdn.requests.Load(); n != 2 {
+		t.Errorf("%d downloads, want 2 (the cancelled one and the retry)", n)
+	}
+}
+
 func TestArtFromSteamCache(t *testing.T) {
 	root := t.TempDir()
 	lib := filepath.Join(root, "appcache", "librarycache", "730")
