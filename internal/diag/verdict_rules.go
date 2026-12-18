@@ -436,13 +436,24 @@ func (serverRule) check(v *view) (Check, *Verdict) {
 		legLoss := p.ServerLossPct != nil && *p.ServerLossPct >= routeLossPct
 		legJitter := p.ServerJitterMS != nil && *p.ServerJitterMS >= badJitterMS
 		if legLoss || legJitter {
-			fact := fmt.Sprintf("%s: the relay leg loses %.1f%% with %.0f ms jitter; the relay's leg to the server loses %s%% with %s ms jitter.",
-				pathWords(p, v), p.Relay.LossPct, p.Relay.JitterMS, pctText(p.ServerLossPct), msText(p.ServerJitterMS))
+			fact := fmt.Sprintf("%s: the relay leg loses %.1f%% with %.0f ms jitter; the relay's leg to the server %s.",
+				pathWords(p, v), p.Relay.LossPct, p.Relay.JitterMS, legStatsText(p))
 			vd.Confidence = ConfidenceHigh
 			if p.Source == PathAnalysis {
 				vd.Confidence = ConfidenceMedium
 			}
 			vd.Facts = []string{fact}
+			directLoss := p.Direct != nil && p.Direct.Samples >= minPathSamples && p.Direct.LossPct >= routeLossPct
+			if !legJitter && !directLoss {
+				// The relay's leg is measured with ping, and a server
+				// that limits ping drops the relay's pings too: loss
+				// seen from the relay alone can't tell that from lost
+				// game traffic. Jitter can't be explained that way, and
+				// the PC losing pings to the server as well is a second
+				// vantage point agreeing.
+				vd.Confidence = vd.Confidence.lower()
+				vd.Facts = append(vd.Facts, "The relay measures that leg with ping, and servers often limit ping, so this loss alone can't tell a ping limit from lost game traffic.")
+			}
 			c.Status, c.Facts, c.Summary = CheckFound, vd.Facts, vd.Title+"."
 			return c, vd
 		}
@@ -483,7 +494,19 @@ func (serverRule) check(v *view) (Check, *Verdict) {
 		c.Summary = "Measure routes on a game's page, or boost a game."
 	}
 	if p != nil && p.ServerMS != nil {
-		facts = append(facts, fmt.Sprintf("The relay reaches the game server in %.0f ms (relays don't report that leg's loss yet).", *p.ServerMS))
+		// Loss and jitter are each known on their own (a relay waits for a
+		// full window of pings before loss, for 20 replies in a row before
+		// jitter): say what is known and leave out the rest.
+		switch {
+		case p.ServerLossPct != nil && p.ServerJitterMS != nil:
+			facts = append(facts, fmt.Sprintf("The relay reaches the game server in %.0f ms, losing %.1f%% of its pings with %s ms jitter.", *p.ServerMS, *p.ServerLossPct, msText(p.ServerJitterMS)))
+		case p.ServerLossPct != nil:
+			facts = append(facts, fmt.Sprintf("The relay reaches the game server in %.0f ms, losing %.1f%% of its pings.", *p.ServerMS, *p.ServerLossPct))
+		case p.ServerJitterMS != nil:
+			facts = append(facts, fmt.Sprintf("The relay reaches the game server in %.0f ms with %s ms jitter (too few pings yet for that leg's loss).", *p.ServerMS, msText(p.ServerJitterMS)))
+		default:
+			facts = append(facts, fmt.Sprintf("The relay reaches the game server in %.0f ms (it doesn't report that leg's loss: an older relay, or too few pings yet).", *p.ServerMS))
+		}
 	}
 	c.Facts = facts
 	return c, nil
@@ -587,6 +610,21 @@ func msText(v *float64) string {
 		return fmt.Sprintf("%.1f", *v)
 	}
 	return fmt.Sprintf("%.0f", *v)
+}
+
+// legStatsText is what the relay reported of its leg to the game server, for
+// "the relay's leg to the server ...": "loses 6.0% with 2.0 ms jitter",
+// "loses 6.0%" or "has 15 ms jitter", leaving out what it hasn't measured.
+func legStatsText(p *PathEvidence) string {
+	switch {
+	case p.ServerLossPct != nil && p.ServerJitterMS != nil:
+		return fmt.Sprintf("loses %.1f%% with %s ms jitter", *p.ServerLossPct, msText(p.ServerJitterMS))
+	case p.ServerLossPct != nil:
+		return fmt.Sprintf("loses %.1f%%", *p.ServerLossPct)
+	case p.ServerJitterMS != nil:
+		return fmt.Sprintf("has %s ms jitter", msText(p.ServerJitterMS))
+	}
+	return "isn't measured"
 }
 
 // pctText is a loss for the facts, "—" unknown.

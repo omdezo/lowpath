@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"lowpath/internal/proto"
 )
 
 const (
@@ -43,6 +45,7 @@ type server struct {
 	rtt      time.Duration // smoothed, meaningful only while known
 	known    bool
 	misses   int
+	recent   legWindow // the latest pings, for the leg's loss and jitter
 }
 
 func newMonitor(ping pingFunc, interval time.Duration) *monitor {
@@ -57,17 +60,24 @@ func (m *monitor) touch(a netip.Addr) {
 	m.mu.Unlock()
 }
 
-// observe marks a as in use and returns its smoothed RTT; ok is false until
-// the first reply, after maxMisses misses in a row, or when a cannot be
-// monitored (limit reached, relay stopping).
-func (m *monitor) observe(a netip.Addr) (rtt time.Duration, ok bool) {
+// observe marks a as in use and returns what is known of the leg to it: the
+// smoothed RTT, and the loss and jitter of the latest pings once there are
+// enough of them. Nothing is known until the first reply, after maxMisses
+// misses in a row, or when a cannot be monitored (limit reached, relay
+// stopping). Loss and jitter are reported only while the RTT is: a server
+// that stops answering may have started dropping ping rather than traffic,
+// so its misses are not passed off as a measured 100% loss.
+func (m *monitor) observe(a netip.Addr) proto.ServerLeg {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.useLocked(a.Unmap(), time.Now())
 	if s == nil || !s.known {
-		return 0, false
+		return proto.ServerLeg{}
 	}
-	return s.rtt, true
+	l := proto.ServerLeg{RTT: s.rtt, HasRTT: true}
+	l.LossPct, l.HasLoss = s.recent.loss()
+	l.Jitter, l.HasJitter = s.recent.jitterEstimate()
+	return l
 }
 
 func (m *monitor) useLocked(a netip.Addr, now time.Time) *server {
@@ -110,14 +120,24 @@ func (m *monitor) run(a netip.Addr, s *server) {
 
 // record folds one ping result into s and reports whether a is still in use;
 // an idle server is forgotten here, by its own pinger, so the map entry and
-// the goroutine always go away together.
+// the goroutine always go away together. The leg's window counts a miss as
+// loss only while the RTT is known: misses before the first reply, and the
+// maxMisses in a row that make the RTT unknown (and any after them), are
+// left out, and the window refills from the next reply.
 func (m *monitor) record(a netip.Addr, s *server, rtt time.Duration, err error) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
 		s.misses++
-		if s.misses >= maxMisses {
+		switch {
+		case s.misses >= maxMisses:
+			// An outage, or a server that stopped answering ping: not a
+			// loss rate. Its first misses go too, and the window starts
+			// afresh at the next reply.
 			s.known = false
+			s.recent = legWindow{}
+		case s.known:
+			s.recent.add(0, false)
 		}
 	} else {
 		s.misses = 0
@@ -126,6 +146,7 @@ func (m *monitor) record(a netip.Addr, s *server, rtt time.Duration, err error) 
 		} else {
 			s.rtt, s.known = rtt, true
 		}
+		s.recent.add(rtt, true)
 	}
 	if time.Since(s.lastUsed) > serverIdle {
 		delete(m.servers, a)

@@ -113,6 +113,72 @@ func TestVerdictLossyServerLegIsNotTheISP(t *testing.T) {
 	if c := check(t, d, ruleISP); c.Status == CheckFound {
 		t.Errorf("isp = %s %q", c.Status, c.Summary)
 	}
+	// The PC and the relay both lose pings to the server: no ping-limit
+	// caveat needed.
+	if f := strings.Join(d.Verdict.Facts, " "); strings.Contains(f, "ping limit") {
+		t.Errorf("facts %q", f)
+	}
+}
+
+// Only the relay's pings to the server are lost, and the leg is steady
+// otherwise: servers often limit ping, so the verdict says it can't tell
+// and is less sure, whether the PC's pings get answers or can't be sent.
+// Jitter on the leg is not something a ping limit explains.
+func TestVerdictServerLegLossMayBePingLimit(t *testing.T) {
+	clean := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	for name, direct := range map[string]*PathStats{
+		"direct clean":    {RTTMS: 30, LossPct: 0, JitterMS: 2, Samples: 50},
+		"direct unknown":  nil,
+		"direct too few":  {RTTMS: 30, LossPct: 10, JitterMS: 2, Samples: 5},
+		"direct marginal": {RTTMS: 30, LossPct: 1.5, JitterMS: 2, Samples: 50},
+	} {
+		p := boostPath(PathStats{}, clean, ptr(25.0))
+		p.Direct = direct
+		p.ServerLossPct, p.ServerJitterMS = ptr(6.0), ptr(2.0)
+		d := diagnose(Evidence{Link: cableLink(), Boost: p})
+		wantVerdict(t, d, VerdictServer, ConfidenceMedium)
+		if f := strings.Join(d.Verdict.Facts, " "); !strings.Contains(f, "limit ping") || !strings.Contains(f, "can't tell") {
+			t.Errorf("%s: facts %q", name, f)
+		}
+		// From a route analysis: one step lower still.
+		p.Source = PathAnalysis
+		wantVerdict(t, diagnose(Evidence{Link: cableLink(), Analysis: p}), VerdictServer, ConfidenceLow)
+	}
+	// A jittery leg is the server's end at full confidence.
+	p := boostPath(PathStats{RTTMS: 30, Samples: 50}, clean, ptr(25.0))
+	p.ServerLossPct, p.ServerJitterMS = ptr(6.0), ptr(15.0)
+	d := diagnose(Evidence{Link: cableLink(), Boost: p})
+	wantVerdict(t, d, VerdictServer, ConfidenceHigh)
+	if f := strings.Join(d.Verdict.Facts, " "); strings.Contains(f, "limit ping") {
+		t.Errorf("jitter: facts %q", f)
+	}
+}
+
+// The server check states the relay leg's loss when the relay reports it,
+// and says so when it doesn't.
+func TestServerCheckLegFact(t *testing.T) {
+	relay := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	p := boostPath(PathStats{RTTMS: 30, Samples: 50}, relay, ptr(25.0))
+	c := check(t, diagnose(Evidence{Link: cableLink(), Boost: p}), ruleServer)
+	if f := strings.Join(c.Facts, " "); !strings.Contains(f, "25 ms (it doesn't report that leg's loss") {
+		t.Errorf("unreported: %q", f)
+	}
+	p.ServerLossPct, p.ServerJitterMS = ptr(0.0), ptr(1.5)
+	c = check(t, diagnose(Evidence{Link: cableLink(), Boost: p}), ruleServer)
+	if f := strings.Join(c.Facts, " "); !strings.Contains(f, "25 ms, losing 0.0% of its pings with 1.5 ms jitter") {
+		t.Errorf("reported: %q", f)
+	}
+	// The shared report carries them too, when reported.
+	ev := Evidence{At: vNow, Link: cableLink(), Boost: p}
+	txt := strings.Join(strings.Fields(DiagnosisReport{Diagnosis: diagnose(ev), Evidence: ev}.Text()), " ")
+	if !strings.Contains(txt, "relay to server 25 ms, 0.0% loss, 1.5 ms jitter.") {
+		t.Errorf("report: %s", txt)
+	}
+	p.ServerLossPct, p.ServerJitterMS = nil, nil
+	txt = strings.Join(strings.Fields(DiagnosisReport{Diagnosis: diagnose(ev), Evidence: ev}.Text()), " ")
+	if !strings.Contains(txt, "relay to server 25 ms.") {
+		t.Errorf("report without leg loss: %s", txt)
+	}
 }
 
 // The relay reporting no time to the server is all that is known: the
@@ -129,5 +195,79 @@ func TestVerdictServerHintWording(t *testing.T) {
 	}
 	if !strings.Contains(all, "reports no time") || !strings.Contains(d.Verdict.Title, "may be") {
 		t.Errorf("hint wording: %s", all)
+	}
+}
+
+// The most one lost ping can read on the relay's leg is 1 of the relay's
+// full 60-ping window, 1.7%: that leaves the verdict where it is with the
+// leg unreported or clean. At 1 of 20 (5%) it used to turn the ISP's route
+// into the game server's end at high confidence.
+func TestVerdictOneLostLegPingDoesNotFlip(t *testing.T) {
+	clean := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	oneLost := 100.0 / 60
+	for _, leg := range []*float64{nil, ptr(0.0), ptr(oneLost)} {
+		name := pctText(leg)
+		// The direct route loses: the ISP's route, whatever the leg says.
+		p := boostPath(PathStats{RTTMS: 30, LossPct: 6, JitterMS: 2, Samples: 50}, clean, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = leg, ptr(1.0)
+		wantVerdict(t, diagnose(Evidence{Link: cableLink(), Boost: p}), VerdictISP, ConfidenceMedium)
+		// Every route is clean: nobody to blame.
+		p = boostPath(PathStats{RTTMS: 30, LossPct: 0, JitterMS: 2, Samples: 50}, clean, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = leg, ptr(1.0)
+		d := diagnose(Evidence{Link: cableLink(), Boost: p})
+		if d.Verdict.ID == VerdictServer {
+			t.Errorf("leg %s%%: verdict %s (%s)", name, d.Verdict.ID, d.Verdict.Confidence)
+		}
+		if c := check(t, d, ruleServer); c.Status == CheckFound {
+			t.Errorf("leg %s%%: server check %s %q", name, c.Status, c.Summary)
+		}
+	}
+}
+
+// The relay reports the leg's loss and jitter each on its own: loss waits
+// for a full window and jitter for 20 replies in a row, so either can be
+// known without the other. The text leaves out what isn't known rather
+// than showing a dash for it.
+func TestServerLegHalfKnownText(t *testing.T) {
+	relay := PathStats{RTTMS: 12, LossPct: 0.2, JitterMS: 1, Samples: 50}
+	for _, tc := range []struct {
+		name         string
+		loss, jitter *float64
+		fact, report string
+	}{
+		{"loss only", ptr(1.0), nil, "25 ms, losing 1.0% of its pings.", "relay to server 25 ms, 1.0% loss."},
+		{"jitter only", nil, ptr(1.5), "25 ms with 1.5 ms jitter (", "relay to server 25 ms, 1.5 ms jitter."},
+	} {
+		p := boostPath(PathStats{RTTMS: 30, Samples: 50}, relay, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = tc.loss, tc.jitter
+		ev := Evidence{At: vNow, Link: cableLink(), Boost: p}
+		d := diagnose(ev)
+		if f := strings.Join(check(t, d, ruleServer).Facts, " "); !strings.Contains(f, tc.fact) || strings.Contains(f, "—") {
+			t.Errorf("%s: facts %q, want %q", tc.name, f, tc.fact)
+		}
+		txt := strings.Join(strings.Fields(DiagnosisReport{Diagnosis: d, Evidence: ev}.Text()), " ")
+		if !strings.Contains(txt, tc.report) {
+			t.Errorf("%s: report %s, want %q", tc.name, txt, tc.report)
+		}
+	}
+
+	// The same when the leg is what the verdict blames.
+	for _, tc := range []struct {
+		name         string
+		loss, jitter *float64
+		want         string
+	}{
+		{"loss only", ptr(6.0), nil, "the relay's leg to the server loses 6.0%."},
+		{"jitter only", nil, ptr(15.0), "the relay's leg to the server has 15 ms jitter."},
+	} {
+		p := boostPath(PathStats{RTTMS: 30, Samples: 50}, relay, ptr(25.0))
+		p.ServerLossPct, p.ServerJitterMS = tc.loss, tc.jitter
+		d := diagnose(Evidence{Link: cableLink(), Boost: p})
+		if d.Verdict.ID != VerdictServer {
+			t.Fatalf("%s: verdict %s", tc.name, d.Verdict.ID)
+		}
+		if f := strings.Join(d.Verdict.Facts, " "); !strings.Contains(f, tc.want) || strings.Contains(f, "—") {
+			t.Errorf("%s: facts %q, want %q", tc.name, f, tc.want)
+		}
 	}
 }
